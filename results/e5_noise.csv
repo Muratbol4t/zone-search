@@ -1,0 +1,7 @@
+konfigürasyon,aksesuar_sızma_oranı,yanlış_marka_oranı
+Hoca (0.4/0.3/0.2/0.1),0.0625,0.075
+Eşit (0.25×4),0.0625,0.0719
+Sadece Başlık,0.275,0.3688
+Marka Ağırlıklı,0.0625,0.075
+Açıklama Ağırlıklı,0.1344,0.2687
+Yorum Ağırlıklı,0.0625,0.2938

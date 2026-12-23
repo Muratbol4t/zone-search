@@ -1,0 +1,7 @@
+konfigürasyon,Marka+Kategori,Sadece Marka,Model Adı,Kategori+Özellik,Aksesuar
+Hoca (0.4/0.3/0.2/0.1),0.9715,1.0,0.6416,0.8912,0.5
+Eşit (0.25×4),0.9869,1.0,0.6464,0.8837,0.5
+Sadece Başlık,0.718,0.3654,0.6183,0.4994,1.0
+Marka Ağırlıklı,0.9657,1.0,0.6416,0.8949,0.5
+Açıklama Ağırlıklı,0.7882,0.9288,0.5931,0.947,0.9945
+Yorum Ağırlıklı,0.8193,0.9318,0.6464,0.8921,0.5897
