@@ -74,7 +74,7 @@ for r in resp.results:
 - Yorum zone'una yüksek ağırlık vermek yanlış marka oranını %7.5'ten %29.4'e çıkarıyor.
 - Ortalama sorgu süresi < 1 ms.
 
-Ayrıntılar: [Deney Raporu](docs/DENEY_RAPORU.md) · [Teknik Rapor](docs/TEKNIK_RAPOR.md) · [Modül Dağılımı](docs/MODULLER.md)
+Ayrıntılar: [Deney Raporu](docs/DENEY_RAPORU.md) ([PDF](docs/Deneysel_Karsilastirma_Raporu.pdf)) · [Teknik Rapor](docs/TEKNIK_RAPOR.md) ([PDF](docs/Teknik_Proje_Raporu.pdf)) · [Modül Dağılımı](docs/MODULLER.md)
 
 ## Proje yapısı
 ```
