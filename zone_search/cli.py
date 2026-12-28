@@ -1,164 +1,154 @@
-"""
-Komut satırı arayüzü (CLI).
-
-Örnekler:
-  python -m zone_search.cli search "samsung telefon"
-  python -m zone_search.cli search "kulaklık" --category Kulaklık --price-max 3000 --min-rating 4.3
-  python -m zone_search.cli search "iphone 15" --weights 0.6 0.3 0.1 0 --scorer fractional --explain
-  python -m zone_search.cli compare "galaxy a55" --a 0.4 0.3 0.2 0.1 --b 1 0 0 0
-  python -m zone_search.cli evaluate --weights 0.4 0.3 0.2 0.1 --scorer cosine
-  python -m zone_search.cli stats
-"""
+"""Komut satırı arayüzü: search, compare, explain, evaluate, stats, index."""
 from __future__ import annotations
 
 import argparse
 import sys
 from pathlib import Path
+from typing import List, Optional, Sequence
 
-from . import Filters, ZoneSearchEngine, ZoneWeights
-from .catalog import ZONE_LABELS_TR, ZONES
-from .highlight import highlight
+from .catalog import ZONE_LABELS, ZONES
+from .engine import SearchResponse, ZoneSearchEngine
+from .evaluation import evaluate, load_queries, mean_metrics
+from .index import ZoneIndex
+from .parametric import Filters
+from .scoring import RANKERS, ZoneWeights
 
-ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CATALOG = ROOT / "data" / "products.csv"
-BOLD, YEL, DIM, RST = "\033[1m", "\033[93m", "\033[2m", "\033[0m"
-
-
-def _engine(args) -> ZoneSearchEngine:
-    return ZoneSearchEngine.from_file(args.catalog)
-
-
-def _filters(args) -> Filters:
-    return Filters(price_min=args.price_min, price_max=args.price_max,
-                   categories=tuple(args.category) if args.category else None, min_rating=args.min_rating)
+DATA = Path(__file__).resolve().parent.parent / "data"
+_WEIGHT_NAMES = ("BAŞLIK", "MARKA", "AÇIKLAMA", "YORUM")
 
 
-def _print_results(engine, resp, explain, color=True):
-    global BOLD, YEL, DIM, RST
-    if not color:
-        BOLD = YEL = DIM = RST = ""
-    hl = (lambda t: highlight(t, resp.terms, engine.pre, start=YEL + BOLD, end=RST, escape_html=False)) \
-        if color else (lambda t: t)
-    print(f"\n'{resp.query}'  ->  terimler: {resp.terms}  |  {resp.total_matches} eşleşme  |  {resp.elapsed_ms:.2f} ms\n")
-    if not resp.results:
-        print("Sonuç bulunamadı.")
-    for r in resp.results:
+def print_response(response: SearchResponse, explain: bool = False) -> None:
+    """Sonuç listesini yazdırır."""
+    note = f" (otomatik kategori: {response.predicted_category})" if response.predicted_category else ""
+    print(f"'{response.query}'  →  terimler: {' '.join(response.terms) or '-'}")
+    print(f"filtre: {response.filters.describe()}{note}  |  {response.total} ürün, {response.elapsed_ms:.1f} ms\n")
+    if not response.results:
+        print("  Sonuç yok. Filtreleri gevşetin veya sorguyu kısaltın.")
+    for r in response.results:
         p = r.product
-        print(f"{BOLD}{r.rank:2d}. {hl(p.title)}{RST}")
-        print(f"    Marka: {hl(p.brand)} | {p.category} | {p.price:,.0f} TL | ★ {p.rating}  {DIM}(id={p.product_id}){RST}")
-        print(f"    Skor: {r.score:.4f}")
-        if explain:
-            parts = "  ".join(f"{ZONE_LABELS_TR[z]}: s={r.zone_scores[z]:.3f} → {r.contributions[z]:.3f}"
-                              for z in ZONES)
-            print(f"    {DIM}{parts}{RST}")
+        price = f"{p.price:,.0f}".replace(",", ".")
+        print(f"{r.rank:3d}. {p.title}\n     {p.brand} · {p.category} · {price} TL · ★ {p.rating} "
+              f"({p.review_count} yorum) · skor {r.score:.4f}")
+        if explain and r.contributions:
+            print("     " + "  ".join(f"{ZONE_LABELS[z]} {r.zone_scores[z]:.2f}→{r.contributions[z]:.3f}" for z in ZONES))
 
 
-def cmd_search(args):
-    engine = _engine(args)
-    w = ZoneWeights(*args.weights)
-    resp = engine.search(args.query, weights=w, filters=_filters(args), k=args.k, scorer=args.scorer,
-                         quality_weight=args.quality)
-    print(f"Ağırlıklar (normalize): {w.normalized().label()}  |  skorlayıcı: {args.scorer}")
-    _print_results(engine, resp, args.explain, color=not args.no_color)
+def cmd_search(engine: ZoneSearchEngine, args) -> None:
+    filters = Filters(args.price_min, args.price_max, args.min_rating, tuple(args.category or ()),
+                      tuple(args.brand or ()))
+    for value, known, label in ((filters.categories, engine.parametric.categories, "kategori"),
+                                (filters.brands, engine.parametric.brands, "marka")):
+        for unknown in set(value) - set(known):
+            raise ValueError(f"Bilinmeyen {label}: {unknown!r}. Seçenekler: {', '.join(known)}")
+    print_response(engine.search(args.query, ZoneWeights(*args.weights), filters, args.k, args.ranker,
+                                 args.quality, args.auto_category), args.explain)
 
 
-def cmd_compare(args):
-    engine = _engine(args)
-    wa, wb = ZoneWeights(*args.a), ZoneWeights(*args.b)
-    ra = engine.search(args.query, weights=wa, k=args.k, scorer=args.scorer).results
-    rb = engine.search(args.query, weights=wb, k=args.k, scorer=args.scorer).results
-    print(f"\nSorgu: '{args.query}'   A = {wa.normalized().label()}   B = {wb.normalized().label()}\n")
-    for i in range(args.k):
-        a = ra[i].product if i < len(ra) else None
-        b = rb[i].product if i < len(rb) else None
-        fa = f"{a.title[:42]:42s} [{a.brand}]" if a else ""
-        fb = f"{b.title[:42]:42s} [{b.brand}]" if b else ""
-        print(f"{i + 1:2d}. {fa:60s} | {fb}")
+def cmd_compare(engine: ZoneSearchEngine, args) -> None:
+    a, b = (engine.search(args.query, ZoneWeights(*w), k=args.k, ranker=args.ranker) for w in (args.a, args.b))
+    for name, weights, response in (("A", args.a, a), ("B", args.b, b)):
+        print(f"[{name}] ağırlıklar {ZoneWeights(*weights)}")
+        for r in response.results:
+            print(f"  {r.rank:2d}. {r.product.title}  [{r.product.brand}]  {r.score:.4f}")
+        print()
+    common = {r.product.product_id for r in a.results} & {r.product.product_id for r in b.results}
+    print(f"Ortak sonuç: {len(common)} / {args.k}")
 
 
-def cmd_evaluate(args):
-    from .click_model import pbm_expected_ctr
-    from .evaluation import evaluate_run, load_queries, mean_metrics
-    engine = _engine(args)
-    queries = load_queries(args.queries)
-    w = ZoneWeights(*args.weights)
-    per_q, ctr = [], []
-    for q in queries:
-        ids = engine.ranked_ids(q["query"], weights=w, scorer=args.scorer)
-        per_q.append(evaluate_run(ids, q["qrels"]))
-        ctr.append(pbm_expected_ctr([q["qrels"].get(d, 0) for d in ids]))
-        if args.verbose:
-            m = per_q[-1]
-            print(f"{q['qid']} {q['query']:30s} NDCG@10={m['NDCG@10']:.3f} P@10={m['P@10']:.2f} RR={m['RR']:.2f}")
-    m = mean_metrics(per_q)
-    print(f"\nAğırlıklar: {w.normalized().label()} | skorlayıcı: {args.scorer} | {len(queries)} sorgu")
-    for k in ("NDCG@10", "MAP@10", "MRR", "P@1", "P@5", "P@10", "R@10"):
-        print(f"  {k:8s} {m[k]:.4f}")
-    print(f"  {'CTR(PBM)':8s} {sum(ctr) / len(ctr):.4f}")
+def cmd_explain(engine: ZoneSearchEngine, args) -> None:
+    weights = ZoneWeights(*args.weights)
+    product_id = args.product or next((r.product.product_id for r in engine.search(args.query, weights, k=1).results), None)
+    if product_id is None:
+        raise ValueError("Sorguyla eşleşen ürün yok.")
+    if product_id not in engine.products:
+        raise ValueError(f"Ürün bulunamadı: {product_id}")
+    rows = engine.explain(args.query, product_id, weights)
+    print(f"{engine.products[product_id].title}  (ürün {product_id})\n")
+    print(f"{'zone':<10}{'terim':<12}{'tf':>3}{'idf':>8}{'q':>8}{'d':>8}{'g':>7}{'g·q·d':>9}")
+    for r in rows:
+        print(f"{ZONE_LABELS[r['zone']]:<10}{r['terim']:<12}{r['tf']:>3}{r['idf']:>8.3f}{r['q']:>8.3f}{r['d']:>8.3f}"
+              f"{r['g']:>7.2f}{r['katkı']:>9.4f}")
+    print(f"\nskor = Σ g·q·d = {sum(r['katkı'] for r in rows):.4f}")
 
 
-def cmd_stats(args):
-    engine = _engine(args)
-    s = engine.zone_index.stats()
-    print(f"Ürün sayısı      : {s['documents']}")
-    print(f"Sözlük boyutu    : {s['vocabulary']} terim")
-    print(f"Postings sayısı  : {s['postings']} (zone kaydı: {s['zone_entries']})")
-    print(f"İndeks inşa süresi: {engine.build_ms:.1f} ms")
-    for z in ZONES:
-        print(f"  {ZONE_LABELS_TR[z]:9s} sözlük={s['vocabulary_per_zone'][z]:4d}  ort. uzunluk={s['avg_len_per_zone'][z]}")
-    print("Kategoriler:", ", ".join(engine.param_index.categories))
+def cmd_evaluate(engine: ZoneSearchEngine, args) -> None:
+    queries, weights = load_queries(args.queries), ZoneWeights(*args.weights)
+    rows = [evaluate(engine.ranked_ids(q.text, weights=weights, ranker=args.ranker), q.qrels) for q in queries]
+    print(f"{RANKERS[args.ranker].label}, ağırlıklar {weights}, {len(queries)} test sorgusu")
+    if args.verbose:
+        for q, row in zip(queries, rows):
+            print(f"  {q.qid} {q.text:<34}{q.type:<20} NDCG@10={row['NDCG@10']:.3f}  P@10={row['P@10']:.2f}")
+    print("  " + "   ".join(f"{name} {value:.4f}" for name, value in mean_metrics(rows).items()))
 
 
-def build_parser():
-    p = argparse.ArgumentParser(prog="zone_search", description="Çok alanlı e-ticaret ürün arama motoru")
-    p.add_argument("--catalog", default=str(DEFAULT_CATALOG), help="Katalog dosyası (.csv veya .json)")
-    sub = p.add_subparsers(dest="cmd", required=True)
+def cmd_stats(engine: ZoneSearchEngine, args) -> None:
+    for key, value in engine.index.stats().items():
+        print(f"{key:<18}{value}")
+    low, high = engine.parametric.price_bounds
+    print(f"{'fiyat aralığı':<18}{low:,.0f} - {high:,.0f} TL".replace(",", "."))
+    print(f"{'kategoriler':<18}{', '.join(engine.parametric.categories)}")
 
-    def common(sp, weights=True):
+
+def cmd_index(engine: ZoneSearchEngine, args) -> None:
+    engine.index.save(args.out)
+    print(f"İndeks yazıldı: {args.out} ({Path(args.out).stat().st_size / 1024:.0f} KB). Kullanmak için: --index {args.out}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python main.py", description="Çok alanlı e-ticaret ürün araması")
+    parser.add_argument("--catalog", default=DATA / "products.csv", help="ürün kataloğu (.csv veya .json)")
+    parser.add_argument("--index", help="önceden kaydedilmiş indeks dosyası")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def add(name: str, handler, text: str, query: bool = False, weights: bool = False, ranker: bool = False):
+        cmd = sub.add_parser(name, help=text, description=text)
+        cmd.set_defaults(handler=handler)
+        if query:
+            cmd.add_argument("query", help='ör. "20.000 tl altı samsung telefon"')
         if weights:
-            sp.add_argument("--weights", nargs=4, type=float, default=[0.4, 0.3, 0.2, 0.1],
-                            metavar=("BAŞLIK", "MARKA", "AÇIKLAMA", "YORUM"))
-        sp.add_argument("--scorer", choices=["binary", "fractional", "cosine"], default="cosine")
-        sp.add_argument("-k", type=int, default=10)
+            cmd.add_argument("--weights", type=float, nargs=4, default=(0.4, 0.3, 0.2, 0.1), metavar=_WEIGHT_NAMES)
+        if ranker:
+            cmd.add_argument("--ranker", choices=list(RANKERS), default="cosine", help="skorlama yöntemi")
+        return cmd
 
-    s = sub.add_parser("search", help="Arama yap")
-    s.add_argument("query")
-    common(s)
-    s.add_argument("--price-min", type=float)
-    s.add_argument("--price-max", type=float)
-    s.add_argument("--category", action="append", help="Birden çok kez verilebilir")
-    s.add_argument("--min-rating", type=float)
-    s.add_argument("--quality", type=float, default=0.0, help="Ürün puanı ağırlığı λ (0-1)")
-    s.add_argument("--explain", action="store_true", help="Zone skor dökümünü göster")
-    s.add_argument("--no-color", action="store_true")
-    s.set_defaults(func=cmd_search)
+    cmd = add("search", cmd_search, "ürün arar", query=True, weights=True, ranker=True)
+    cmd.add_argument("--price-min", type=float)
+    cmd.add_argument("--price-max", type=float)
+    cmd.add_argument("--min-rating", type=float)
+    cmd.add_argument("--category", action="append", help="birden çok kez verilebilir")
+    cmd.add_argument("--brand", action="append", help="birden çok kez verilebilir")
+    cmd.add_argument("--auto-category", action="store_true", help="kategoriyi sorgudan tahmin edip uygular")
+    cmd.add_argument("--quality", type=float, default=0.0, metavar="λ", help="ürün kalite skorunun ağırlığı (0-1)")
+    cmd.add_argument("-k", type=int, default=10, help="sonuç sayısı")
+    cmd.add_argument("--explain", action="store_true", help="zone skorlarını göster")
 
-    c = sub.add_parser("compare", help="İki ağırlık setini yan yana karşılaştır")
-    c.add_argument("query")
-    c.add_argument("--a", nargs=4, type=float, default=[0.4, 0.3, 0.2, 0.1])
-    c.add_argument("--b", nargs=4, type=float, default=[0.25, 0.25, 0.25, 0.25])
-    common(c, weights=False)
-    c.set_defaults(func=cmd_compare)
+    cmd = add("compare", cmd_compare, "iki ağırlık setini karşılaştırır", query=True, ranker=True)
+    cmd.add_argument("--a", type=float, nargs=4, default=(0.4, 0.3, 0.2, 0.1), metavar=_WEIGHT_NAMES)
+    cmd.add_argument("--b", type=float, nargs=4, required=True, metavar=_WEIGHT_NAMES)
+    cmd.add_argument("-k", type=int, default=5)
 
-    e = sub.add_parser("evaluate", help="Test sorgularıyla değerlendir")
-    common(e)
-    e.add_argument("--queries", default=str(ROOT / "data" / "queries.json"))
-    e.add_argument("-v", "--verbose", action="store_true")
-    e.set_defaults(func=cmd_evaluate)
+    cmd = add("explain", cmd_explain, "bir ürünün skorunu adım adım döker", query=True, weights=True)
+    cmd.add_argument("--product", type=int, help="ürün numarası (verilmezse ilk sonuç)")
 
-    st = sub.add_parser("stats", help="İndeks istatistikleri")
-    st.set_defaults(func=cmd_stats)
-    return p
+    cmd = add("evaluate", cmd_evaluate, "test sorgularıyla başarımı ölçer", weights=True, ranker=True)
+    cmd.add_argument("--queries", default=DATA / "queries.json")
+    cmd.add_argument("-v", "--verbose", action="store_true", help="sorgu sorgu göster")
+
+    add("stats", cmd_stats, "indeks istatistikleri")
+    add("index", cmd_index, "indeksi diske yazar").add_argument("--out", default="index.json.gz")
+    return parser
 
 
-def main(argv=None):
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Komutu çalıştırır; kullanıcı hatalarında kısa mesaj ve çıkış kodu 2 döner."""
     args = build_parser().parse_args(argv)
     try:
-        args.func(args)
-    except (ValueError, FileNotFoundError) as exc:
+        index = ZoneIndex.load(args.index) if args.index else None
+        args.handler(ZoneSearchEngine.from_file(args.catalog, index=index), args)
+    except (ValueError, OSError) as exc:
         print(f"Hata: {exc}", file=sys.stderr)
-        sys.exit(2)
+        return 2
+    return 0
 
 
-if __name__ == "__main__":
-    main()
+__all__: List[str] = ["main", "print_response", "build_parser"]

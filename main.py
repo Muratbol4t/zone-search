@@ -1,10 +1,11 @@
 """
 Ana çalıştırma dosyası.
 
-  python main.py                  -> Kısa demo: örnek aramalar + test sorgularıyla değerlendirme
-  python main.py web              -> Streamlit web arayüzünü başlatır
-  python main.py experiments      -> Tüm deneyleri çalıştırır (results/ ve docs/figures/ yeniden üretilir)
-  python main.py search "samsung telefon" --explain   -> CLI komutları (search / compare / evaluate / stats)
+    python main.py                 kısa demo: örnek aramalar, skor dökümü, test sorgularıyla başarım
+    python main.py web             web arayüzü (Streamlit)
+    python main.py experiments     bütün deneyler, tablolar ve grafikler (~2 dk)
+    python main.py search "20.000 tl altı samsung telefon" --explain
+    python main.py --help          bütün komutlar
 """
 from __future__ import annotations
 
@@ -15,48 +16,45 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 
 
-def demo() -> None:
-    from zone_search import Filters, ZoneSearchEngine, ZoneWeights
-    from zone_search.cli import main as cli_main
+def demo() -> int:
+    """Projenin dört özelliğini sırayla gösterir."""
+    from zone_search import ZoneSearchEngine
+    from zone_search.cli import main as cli
+    from zone_search.cli import print_response
 
-    print("=" * 72)
-    print(" Zone Search — Çok Alanlı E-Ticaret Ürün Arama Motoru (Proje 1.2)")
-    print(" score(q,d) = 0.4·Başlık + 0.3·Marka + 0.2·Açıklama + 0.1·Yorum")
-    print("=" * 72)
+    def title(text: str) -> None:
+        print(f"\n{'─' * 78}\n{text}\n{'─' * 78}")
+
     engine = ZoneSearchEngine.from_file(ROOT / "data" / "products.csv")
-    print(f"İndeks: {engine.zone_index.N} ürün, {engine.build_ms:.0f} ms\n")
-
-    examples = [
-        ("samsung telefon", None),
-        ("kablosuz kulaklık", Filters(price_max=5000, min_rating=4.0)),
-        ("samsung telefon kılıfı", Filters(categories=("Telefon Kılıfı",))),
-    ]
-    for query, filt in examples:
-        resp = engine.search(query, weights=ZoneWeights(0.4, 0.3, 0.2, 0.1), filters=filt, k=3)
-        print(f"> '{query}'  filtre: {filt if filt else '-'}  ({resp.total_matches} eşleşme, {resp.elapsed_ms:.2f} ms)")
-        for r in resp.results:
-            p = r.product
-            print(f"   {r.rank}. {p.title}  [{p.brand}]  {p.price:,.0f} TL  ★{p.rating}  skor={r.score:.3f}")
-        print()
-
-    print("Test sorgularıyla değerlendirme (46 sorgu, Hoca ağırlıkları):")
-    cli_main(["evaluate", "--weights", "0.4", "0.3", "0.2", "0.1", "--scorer", "cosine"])
-    print("\nWeb arayüzü için:  python main.py web")
-    print("Tüm deneyler için: python main.py experiments")
+    print(f"Çok Alanlı E-Ticaret Ürün Arama Motoru: {engine.index.size} ürün {engine.build_ms:.0f} ms'de indekslendi.")
+    title("1) Weighted Zone Score: 0.4·Başlık + 0.3·Marka + 0.2·Açıklama + 0.1·Yorum")
+    print_response(engine.search("samsung telefon", k=3), explain=True)
+    title("2) Metin + parametrik filtre: kısıtlar sorgudan okunur")
+    print_response(engine.search("10.000 tl altı kablosuz kulaklık 4 yıldız üstü", k=3))
+    title("3) Aynı sorgu, farklı ağırlıklar: proje ağırlıkları (A) ve sadece başlık (B)")
+    cli(["compare", "samsung", "--b", "1", "0", "0", "0", "-k", "4"])
+    title("4) 114 etiketli test sorgusunda başarım")
+    cli(["evaluate"])
+    print("\nWeb arayüzü: python main.py web      Deneyler: python main.py experiments")
+    return 0
 
 
-def main(argv: list[str]) -> None:
+def main(argv: list[str]) -> int:
+    for stream in (sys.stdout, sys.stderr):       # Windows konsolunda Türkçe karakterler
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     if not argv:
-        demo()
-    elif argv[0] == "web":
-        subprocess.run([sys.executable, "-m", "streamlit", "run", str(ROOT / "app.py")] + argv[1:], check=False)
-    elif argv[0] == "experiments":
-        from zone_search.experiments import main as exp_main
-        exp_main()
-    else:
-        from zone_search.cli import main as cli_main
-        cli_main(argv)
+        return demo()
+    if argv[0] == "web":
+        # cwd: Streamlit tema ayarlarını (.streamlit/config.toml) çalışma klasöründe arar
+        return subprocess.call([sys.executable, "-m", "streamlit", "run", str(ROOT / "app.py"), *argv[1:]], cwd=ROOT)
+    if argv[0] == "experiments":
+        from experiments.run_all import main as run_experiments
+        run_experiments()
+        return 0
+    from zone_search.cli import main as cli
+    return cli(argv)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))

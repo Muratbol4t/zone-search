@@ -2,22 +2,23 @@
 venv/
 .venv/
 env/
-ENV/
 
 # Önbellek
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ipynb_checkpoints/
-*.egg-info/
+
+# Üretilen indeks ve indirilen ham veri
+index.json.gz
+*.parquet
 
 # Gizli bilgiler
 .env
 .streamlit/secrets.toml
 
-# Diğer
-*.log
-.DS_Store
-Thumbs.db
+# Editör ve işletim sistemi
 .idea/
 .vscode/
+.DS_Store
+Thumbs.db
