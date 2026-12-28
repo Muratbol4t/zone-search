@@ -67,7 +67,7 @@ terminalde gösterir. Diğer komutlar:
 | Komut | Ne yapar |
 |---|---|
 | `python main.py web` | Web arayüzünü açar (http://localhost:8501) |
-| `python main.py experiments` | Bütün deneyleri çalıştırır, `results/` ve `docs/figures/` dosyalarını yeniler (yaklaşık 2 dk) |
+| `python main.py experiments` | Bütün deneyleri çalıştırır, `results/` ve `docs/figures/` dosyalarını yeniler (2-3 dk) |
 | `python main.py search "20.000 tl altı samsung telefon" --explain` | Arar, alan skorlarını gösterir |
 | `python main.py search "kulaklık" --category Kulaklık --price-max 5000 --min-rating 4` | Filtreleri seçenek olarak alır |
 | `python main.py compare "samsung" --b 1 0 0 0` | Proje ağırlıklarını başka bir ağırlık setiyle karşılaştırır |

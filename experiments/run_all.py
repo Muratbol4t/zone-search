@@ -1,7 +1,7 @@
 """
 Bütün deneyler:   python main.py experiments
 
-Çıktılar: results/*.csv, results/ozet.json ve docs/figures/*.png (yaklaşık 2 dakika sürer).
+Çıktılar: results/*.csv, results/ozet.json ve docs/figures/*.png (2-3 dakika sürer).
 Gecikme ölçümleri (E6, E9) bilgisayara göre değişir; diğer bütün sayılar her çalıştırmada aynıdır.
 """
 from __future__ import annotations

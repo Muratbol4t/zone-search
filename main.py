@@ -3,7 +3,7 @@ Ana çalıştırma dosyası.
 
     python main.py                 kısa demo: örnek aramalar, skor dökümü, test sorgularıyla başarım
     python main.py web             web arayüzü (Streamlit)
-    python main.py experiments     bütün deneyler, tablolar ve grafikler (~2 dk)
+    python main.py experiments     bütün deneyler, tablolar ve grafikler (2-3 dk)
     python main.py search "20.000 tl altı samsung telefon" --explain
     python main.py --help          bütün komutlar
 """
