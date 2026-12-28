@@ -2,9 +2,17 @@
 **Proje 1.2 — Çok Alanlı (Zone / Parametric) E-Ticaret Ürün Arama Motoru**
 Akıllı Bilgi Erişim Sistemleri ve Metin Analitiği · 2026-2027 Güz
 
+**GitHub deposu:** https://github.com/KULLANICI_ADI/zone-search
+
+| Öğrenci No | Ad Soyad |
+|---|---|
+| 229920308 | Murat Bolat (Ekip lideri) |
+| 220911843 | Melik Şahin |
+| 220911846 | Çağan Bartu Dağlıoğlu |
+
 Tüm sayılar tek bir komutla yeniden üretilebilir:
 ```bash
-python -m zone_search.experiments      # ~45 sn; çıktılar: results/*.csv, docs/figures/*.png
+python main.py experiments      # ~1 dk; çıktılar: results/*.csv, docs/figures/*.png
 ```
 
 ---

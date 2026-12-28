@@ -1,7 +1,14 @@
 # 🔎 Zone Search — Çok Alanlı E-Ticaret Ürün Arama Motoru
 
 **Akıllı Bilgi Erişim Sistemleri ve Metin Analitiği — Proje 1.2**
-Murat Bolat (Lider, 229920308) · Melik Şahin (220911843) · Çağan Bartu Dağlıoğlu (220911846)
+
+| Öğrenci No | Ad Soyad | Rol |
+|---|---|---|
+| 229920308 | Murat Bolat | Ekip lideri |
+| 220911843 | Melik Şahin | Üye |
+| 220911846 | Çağan Bartu Dağlıoğlu | Üye |
+
+**GitHub:** https://github.com/KULLANICI_ADI/zone-search
 
 Ürün başlığı, marka, açıklama ve müşteri yorumlarını ayrı **zone**'lar olarak indeksleyen, her zone'a farklı ağırlık
 veren (**Weighted Zone Score**) ve fiyat/kategori/puan filtreleriyle çalışan bir arama motoru.
@@ -24,28 +31,69 @@ score(q, d) = 0.4·s_başlık + 0.3·s_marka + 0.2·s_açıklama + 0.1·s_yorum
 - **Arayüz:** Streamlit web demo ve CLI
 - 38 birim/entegrasyon testi
 
-## Kurulum
+## Gereksinimler
+- **Python 3.10 veya üzeri** (3.10 ve 3.13 ile test edildi)
+- İşletim sistemi: Windows, macOS veya Linux
+- Harici sistem kütüphanesi **gerekmez**. Tüm bağımlılıklar `requirements.txt` ile pip üzerinden kurulur.
+- **Ortam değişkeni / API anahtarı gerekmez.** Proje internet bağlantısı olmadan çalışır.
+
+## Kurulum ve çalıştırma (sıfırdan)
+
+**1. Depoyu klonlayın**
+```bash
+git clone https://github.com/KULLANICI_ADI/zone-search.git
+cd zone-search
+```
+
+**2. Sanal ortam oluşturup etkinleştirin**
+```bash
+python -m venv .venv
+# Windows (PowerShell):
+.venv\Scripts\Activate.ps1
+# Windows (cmd):
+.venv\Scripts\activate.bat
+# macOS / Linux:
+source .venv/bin/activate
+```
+
+**3. Bağımlılıkları kurun**
 ```bash
 pip install -r requirements.txt
 ```
 
-## Kullanım
+**4. Veri hazırlama** — Ek adım gerekmez. Ürün kataloğu (`data/products.csv`, `data/products.json`) ve test
+sorguları (`data/queries.json`) depoda hazır gelir. Veriyi baştan üretmek isterseniz (aynı seed ile birebir aynı
+dosyalar oluşur):
 ```bash
-# Web demo
-streamlit run app.py
+python data/generate_catalog.py
+```
 
-# Komut satırı
-python -m zone_search.cli search "samsung telefon" --explain
-python -m zone_search.cli search "kulaklık" --category Kulaklık --price-max 3000 --min-rating 4.3
-python -m zone_search.cli compare "iphone 15" --a 0.4 0.3 0.2 0.1 --b 1 0 0 0
-python -m zone_search.cli evaluate --weights 0.4 0.3 0.2 0.1 --scorer fractional -v
-python -m zone_search.cli stats
+**5. Ana çalıştırma komutu**
+```bash
+python main.py
+```
+Örnek aramaları ve 46 test sorgusu üzerindeki değerlendirme sonuçlarını terminalde gösterir.
 
-# Deneyler (tüm tablo ve grafikleri yeniden üretir, ~45 sn)
-python -m zone_search.experiments
+**6. Web arayüzü (demo)**
+```bash
+python main.py web
+```
+Tarayıcıda otomatik açılır: http://localhost:8501 (açılmazsa adresi elle girin).
 
-# Testler
-pytest -q
+## Diğer komutlar
+```bash
+# Komut satırı araması
+python main.py search "samsung telefon" --explain
+python main.py search "kulaklık" --category Kulaklık --price-max 3000 --min-rating 4.3
+python main.py compare "iphone 15" --a 0.4 0.3 0.2 0.1 --b 1 0 0 0
+python main.py evaluate --weights 0.4 0.3 0.2 0.1 --scorer fractional -v
+python main.py stats
+
+# Tüm deneyleri yeniden çalıştırma (~1 dk) -> results/*.csv ve docs/figures/*.png yeniden üretilir
+python main.py experiments
+
+# Testler (38 test)
+python -m pytest -q
 ```
 
 ### Python'dan kullanım
@@ -79,6 +127,7 @@ Ayrıntılar: [Deney Raporu](docs/DENEY_RAPORU.md) ([PDF](docs/Deneysel_Karsilas
 ## Proje yapısı
 ```
 zone-search/
+├── main.py                    # Ana çalıştırma dosyası (demo / web / experiments / CLI)
 ├── app.py                     # Streamlit web demo
 ├── zone_search/
 │   ├── catalog.py             # CSV/JSON katalog okuma

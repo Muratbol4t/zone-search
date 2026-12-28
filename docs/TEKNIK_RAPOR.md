@@ -2,11 +2,13 @@
 ## Çok Alanlı (Zone / Parametric) E-Ticaret Ürün Arama Motoru
 **Ders:** Akıllı Bilgi Erişim Sistemleri ve Metin Analitiği (MTH016) · 2026-2027 Güz · Proje 1.2
 
-| Ekip üyesi | Öğrenci no | Sorumlu modüller |
+**GitHub deposu:** https://github.com/KULLANICI_ADI/zone-search
+
+| Öğrenci No | Ad Soyad | Sorumlu modüller |
 |---|---|---|
-| Murat Bolat (Lider) | 229920308 | Skorlama (WZS), arama motoru, web arayüzü, rapor |
-| Melik Şahin | 220911843 | Veri seti, ön işleme, zone indeks |
-| Çağan Bartu Dağlıoğlu | 220911846 | Parametrik filtreler, değerlendirme, CTR modeli, deneyler |
+| 229920308 | Murat Bolat (Ekip lideri) | Skorlama (WZS), arama motoru, web arayüzü, rapor |
+| 220911843 | Melik Şahin | Veri seti, ön işleme, zone indeks |
+| 220911846 | Çağan Bartu Dağlıoğlu | Parametrik filtreler, değerlendirme, CTR modeli, deneyler |
 
 ---
 
@@ -211,13 +213,15 @@ Ayrıntılar ve tüm tablolar: `docs/DENEY_RAPORU.md`.
 ---
 
 ## 8. Kurulum ve yeniden üretilebilirlik
+Python 3.10+ gerekir; ortam değişkeni veya API anahtarı yoktur. Ayrıntılı adımlar README.md'dedir.
 ```bash
+git clone https://github.com/KULLANICI_ADI/zone-search.git && cd zone-search
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python data/generate_catalog.py          # katalog + test sorguları (seed = 42)
-pytest -q                                 # 38 test
-python -m zone_search.experiments         # tüm deneyler, tablolar, grafikler
-streamlit run app.py                      # web demo
-python -m zone_search.cli search "samsung telefon" --explain
+python main.py                 # demo + değerlendirme
+python main.py web             # web arayüzü
+python main.py experiments     # tüm deneyler, tablolar, grafikler
+python -m pytest -q            # 38 test
 ```
 
 ## Kaynaklar
