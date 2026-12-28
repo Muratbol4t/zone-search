@@ -1,235 +1,215 @@
 # Teknik Proje Raporu
-## Çok Alanlı (Zone / Parametric) E-Ticaret Ürün Arama Motoru
-**Ders:** Akıllı Bilgi Erişim Sistemleri ve Metin Analitiği (MTH016) · 2026-2027 Güz · Proje 1.2
 
-**GitHub deposu:** https://github.com/KULLANICI_ADI/zone-search
+**Çok Alanlı (Zone / Parametric) E-Ticaret Ürün Arama Motoru (Proje 1.2)**
+Akıllı Bilgi Erişim Sistemleri ve Metin Analitiği, 2026-2027 Güz
 
-| Öğrenci No | Ad Soyad | Sorumlu modüller |
-|---|---|---|
-| 229920308 | Murat Bolat (Ekip lideri) | Skorlama (WZS), arama motoru, web arayüzü, rapor |
-| 220911843 | Melik Şahin | Veri seti, ön işleme, zone indeks |
-| 220911846 | Çağan Bartu Dağlıoğlu | Parametrik filtreler, değerlendirme, CTR modeli, deneyler |
+| Öğrenci No | Ad Soyad |
+|---|---|
+| 229920308 | Murat Bolat (ekip lideri) |
+| 220911843 | Melik Şahin |
+| 220911846 | Çağan Bartu Dağlıoğlu |
 
----
+GitHub: https://github.com/KULLANICI_ADI/zone-search
 
 ## Özet
-Bu projede, bir ürünün başlık, marka, açıklama ve müşteri yorumu alanlarına farklı önem dereceleri veren
-çok alanlı bir e-ticaret arama motoru geliştirilmiştir. Sistem; Türkçe ön işleme, zone bilgisinin postings
-listelerine kodlandığı bölgesel ters dizin, üç farklı zone eşleşme fonksiyonuyla Weighted Zone Score sıralaması,
-fiyat/kategori/puan için parametrik indeks ve hem web (Streamlit) hem de komut satırı arayüzü içerir.
-1.014 ürün ve 46 etiketli test sorgusu üzerinde 7 ağırlık konfigürasyonu × 3 skorlayıcı karşılaştırılmış,
-ağırlıklar ızgara arama ve çapraz doğrulamayla öğrenilmeye çalışılmış ve tahmini tıklama oranı iki tıklama
-modeliyle hesaplanmıştır. Önerilen 0.4/0.3/0.2/0.1 ağırlıkları tek alanlı aramaya göre NDCG@10'u 0.65'ten
-0.87'ye çıkarmış (p < 0.001), 286 kombinasyon içinde ilk %9'a girmiş ve görülmemiş sorgularda veriden öğrenilen
-ağırlıklardan daha iyi genelleşmiştir. Kategori filtresi, ağırlıkların çözemediği niyet karışıklıklarını
-giderip NDCG@10'u 0.97'ye taşımıştır. Ortalama sorgu süresi 1 ms'nin altındadır.
 
----
+Bir ürünün başlık, marka, açıklama ve müşteri yorumu alanlarını ayrı indeksleyip ağırlıklı olarak birleştiren bir e-ticaret arama motoru geliştirildi. Sistem Türkçe ön işleme, zone kodlu ters dizin, üç Weighted Zone Score türü, BM25F, parametrik filtreler, sorgudan kısıt çıkarma, web arayüzü ve komut satırından oluşur. Projede verilen 0,4 / 0,3 / 0,2 / 0,1 ağırlıkları 1.828 ürün ve 114 etiketli sorguda NDCG@10 = 0,896 verdi; yalnızca başlıkta arama 0,666, düz BM25 0,715 aldı (Holm düzeltmeli p < 0,001). Tahmini CTR@10, yalnızca başlıkta aramadan %32 daha yüksek çıktı. 500 gerçek Amazon sorgusunda aynı ağırlıklar yine en iyi sabit kosinüs ayarı oldu, ancak fark küçük ve anlamsızdı.
 
-## 1. Giriş ve problem tanımı
-E-ticaret aramasında bir ürün tek bir metin değildir. Kullanıcı "samsung telefon" yazdığında:
-- **başlıkta** "Samsung" geçen bir **kılıf** (marka: Spigen),
-- **yorumunda** "daha önce Samsung telefon kullanıyordum" yazan bir **Xiaomi** telefon,
-- ve markası Samsung olduğu halde başlığında "Samsung" geçmeyen bir **Galaxy A55**
+## 1. Problem
 
-aynı anda eşleşir. Tüm alanları tek bir metin gibi indekslemek bu üç durumu ayırt edemez. Çözüm, belgeyi
-**zone**'lara (bölgelere) ayırıp her bölgeye farklı güven düzeyi vermektir (Manning vd., IIR Bölüm 6.1).
+"samsung telefon" aramasıyla üç farklı ürün eşleşir:
 
-**Hedefler:** (1) JSON/CSV kataloğu bölgesel indekse dönüştürmek, (2) Weighted Zone Score ile sıralamak,
-(3) fiyat, kategori ve puan filtreleriyle sorguyu birleştirmek, (4) farklı ağırlık kombinasyonlarının arama
-hassasiyetine ve tahmini tıklama oranına etkisini ölçmek.
+1. Markası Samsung olan, ama başlığında yalnızca "Galaxy A55" yazan telefon
+2. Başlığında "Samsung" geçen, Spigen marka kılıf
+3. Yorumunda "daha önce Samsung telefon kullanıyordum" yazan Xiaomi telefon
 
----
+Bütün alanları tek metin sayan bir motor bunları ayırt edemez. Çözüm, terimin **hangi alanda** geçtiğini indekste tutmak ve alanlara farklı güven vermektir (Manning vd., 2008, Bölüm 6.1; bundan sonra IIR).
 
-## 2. Teorik arka plan
+## 2. Kuramsal temel
 
-### 2.1 Zone ve parametrik indeks
-**Parametrik alanlar** (fiyat, puan, kategori) sıralanabilir veya ayrık değerlerdir ve aralık/eşitlik sorgularıyla
-aranır. **Zone'lar** ise serbest metin içeren alanlardır. IIR iki zone indeks tasarımı önerir:
-(a) her zone için ayrı sözlük (`title.samsung`, `brand.samsung`), (b) zone'u postings içine kodlamak
-(`samsung → 1:{title, brand}`). Bu projede (b) seçilmiştir: sözlük tek kalır ve bir terimin tüm zone'lardaki
-eşleşmeleri tek taramada okunur.
+### 2.1 Weighted Zone Score
 
-### 2.2 Weighted Zone Score
-ℓ zone için ağırlıklar g₁…g_ℓ ∈ [0,1], Σgᵢ = 1 ve sᵢ(q,d) ∈ [0,1] sorgunun i. zone ile eşleşme skoru olmak üzere:
+> skor(q, d) = Σ g<sub>z</sub> · s<sub>z</sub>(q, d),  Σ g<sub>z</sub> = 1,  0 ≤ s<sub>z</sub> ≤ 1
 
-  **score(q, d) = Σᵢ gᵢ · sᵢ(q, d)**
+g<sub>z</sub> alanın ağırlığı, s<sub>z</sub> sorgunun o alanla eşleşme skorudur. Üç s<sub>z</sub> tanımı kodlandı:
 
-Bu projede gᵢ = (Başlık 0.4, Marka 0.3, Açıklama 0.2, Yorum 0.1). sᵢ için üç tanım uygulanmıştır:
+| Tür | s<sub>z</sub>(q, d) |
+|---|---|
+| Boole (IIR 6.1.1) | Alan sorgunun bütün terimlerini içeriyorsa 1, yoksa 0 |
+| Kısmi | Alanda bulunan sorgu terimi sayısı / sorgu terimi sayısı |
+| Kosinüs (varsayılan) | cos(q, d<sub>z</sub>), SMART lnc.ltc |
 
-| Skorlayıcı | sᵢ(q, d) | Özellik |
-|---|---|---|
-| **Boole** (IIR klasik) | 1, sorgunun **tüm** terimleri zone'da varsa; değilse 0 | Kitaptaki tanım; çok terimli sorguda katı |
-| **Kısmi** | (zone'da bulunan sorgu terimi sayısı) / (sorgu terimi sayısı) | Kısmi eşleşmeyi ödüllendirir |
-| **Kosinüs** (lnc.ltc) | cos(q⃗, z⃗ᵢ(d)) | TF ve zone'a özgü IDF'i hesaba katar |
+**lnc.ltc.** Doküman alanı (1 + log₁₀ tf) / ‖d<sub>z</sub>‖, sorgu (1 + log₁₀ tf) · log₁₀(N / df) / ‖q‖ ile ağırlıklandırılır. Sorgu normuna, o alanda geçmeyenler dahil bütün terimler girer. Bu ayrıntı önemlidir: terimler normdan düşürülürse marka alanı "samsung telefon kılıfı" sorgusunda tek terimle tam puan alır ve aksesuar sorguları bozulur (NDCG@10 0,99 → 0,58).
 
-Kosinüs skorlayıcıda belge zone'u **lnc** (1 + log₁₀ tf, idf yok, L2 normalize), sorgu **ltc**
-((1 + log₁₀ tf) · log₁₀(N / df_z), L2 normalize) ile ağırlıklandırılır. IDF **zone'a özgü** hesaplanır:
-"telefon" başlıkta yaygın (düşük idf), marka zone'unda hiç geçmez. Böylece "samsung telefon" sorgusu marka
-zone'unda yalnızca "samsung" ile temsil edilir ve s_marka = 1 olur. Her üç tanımda da sᵢ ∈ [0,1] olduğundan toplam
-skor [0,1] aralığındadır ve zone katkıları doğrudan yorumlanabilir.
+**Örnek.** "samsung telefon" sorgusunda ilk ürünün marka alanı yalnızca "Samsung"dır. idf(samsung) = 0,624 ve idf(telefon) = 0,451 olduğundan s<sub>marka</sub> = 0,624 / √(0,624² + 0,451²) = 0,811, katkısı 0,3 · 0,811 = 0,243'tür. Bütün döküm `python main.py explain "samsung telefon"` ile görülür.
 
-### 2.3 Statik kalite skoru
-IIR 7.1.4'teki net skor fikriyle sorguya bağlı skor ve ürün puanı birleştirilebilir:
-net_skor = (1 − λ)·WZS + λ·(puan/5). λ = 0 varsayılandır.
+### 2.2 BM25F
+
+WZS alan skorlarını doğrusal toplar. BM25F ise önce terim frekanslarını alan ağırlığıyla birleştirir, doygunluğu sonra uygular (Robertson vd., 2004):
+
+> tf′ = Σ w<sub>z</sub> · tf<sub>z</sub> / (1 − b + b · len<sub>z</sub> / avglen<sub>z</sub>)<br>
+> skor = Σ idf<sub>t</sub> · tf′ · (k₁ + 1) / (k₁ + tf′)
+
+k₁ = 1,2 ve b = 0,75 alındı. w<sub>z</sub> = 4 · g<sub>z</sub> seçildi; eşit ağırlıkta her alanın katsayısı 1 olur. idf = ln(1 + (N − df + 0,5) / (df + 0,5)).
+
+### 2.3 Parametrik arama
+
+Fiyat ve puan sıralı dizide tutulur; aralık ikili aramayla O(log N + m) sürede bulunur (m: aralıktaki ürün). Kategori ve marka, değerden ürün kümesine eşlemedir. Koşullar VE ile birleşir ve kesişim en küçük kümeden başlar (IIR 1.3).
 
 ### 2.4 Ağırlık öğrenme
-IIR 6.1.2, gᵢ'nin etiketli (sorgu, belge, alakalılık) örneklerinden öğrenilebileceğini gösterir. 4 zone için
-0.1 adımlı simpleks 286 noktadır. Tamamı denenip 2-katlı çapraz doğrulamayla değerlendirilmiştir.
 
-### 2.5 Değerlendirme ve tıklama modelleri
-Dereceli alakalılıkla (0/1/2) P@k, R@k, MAP, MRR ve NDCG@k = DCG/IDCG (DCG = Σ (2^g − 1)/log₂(i+1)) kullanılmıştır.
-Tahmini CTR için **Position-Based Model** (P(tık | i) = θᵢ·α(gᵢ), θᵢ = 1/iᵑ) ve **Cascade Model** kullanılmış,
-Cascade modelden **ERR** (Chapelle vd., 2009) türetilmiştir.
+- **En küçük kareler (IIR 6.1.2):** Σ (r − Σ g<sub>z</sub> s<sub>z</sub>)² hatası g ≥ 0, Σ g = 1 altında en küçüklenir. İki alanlı Boole durumunda kapalı çözüm (n₁₀r + n₀₁n) / (n₁₀r + n₁₀n + n₀₁r + n₀₁n) ile aynı sonucu verdiği testle doğrulandı.
+- **Izgara arama:** toplamı 1 olan 286 ağırlık içinden NDCG@10'u en yüksek olan seçilir.
 
----
+### 2.5 Kategori niyeti ve kalite skoru
+
+Kategori, ürün başlıkları ve kategori adlarıyla eğitilen Multinomial Naive Bayes ile tahmin edilir (IIR 13.2). Statik kalite skoru, yorum sayısına göre düzeltilmiş puandır: q(d) = (n · puan + 50 · ortalama) / (n + 50) / 5. İstenirse net skor (1 − λ) · WZS + λ · q(d) olur (IIR 7.1.4).
+
+### 2.6 Tahmini CTR
+
+Tıklama kaydı olmadığı için iki tıklama modeli kullanıldı: konum tabanlı model, P(tık) = α(derece) / sıra^η (Craswell vd., 2008) ve kullanıcının tatmin olunca durduğu bağımlı tıklama modeli (Guo vd., 2009). İkincisinin üç kullanıcı profili literatürden alındı (Wang, 2024). Karşılaştırma için kaskad modelden türeyen ERR de hesaplandı (Chapelle vd., 2009).
 
 ## 3. Sistem mimarisi
 
 ```
-           ┌────────────── İNDEKSLEME (çevrimdışı) ──────────────┐
-products.csv / .json ──► catalog.load_catalog ──► Product nesneleri
-                                   │
-                ┌──────────────────┴───────────────────┐
-                ▼                                      ▼
-     Preprocessor (Türkçe)                    ParametricIndex
-     case-fold → kesme işareti →              fiyat: sıralı dizi (bisect)
-     token → stopword → F5                    puan : sıralı dizi (bisect)
-                │                             kategori: hash → küme
-                ▼
-     ZoneIndex: term → {doc → {zone → tf}}
-                zone_df[z][t], zone_norm[z][d]
-           └─────────────────────────────────────────────────────┘
+İNDEKSLEME
+  products.csv / .json  -->  load_catalog  -->  Product listesi
+    Product listesi  -->  Preprocessor  -->  ZoneIndex     samsu: (202, (1,1,1,0)), ...
+    Product listesi  -->  ParametricIndex                  fiyat, puan, kategori, marka
+    Product listesi  -->  CategoryClassifier               Naive Bayes
 
-           ┌────────────── SORGU (çevrimiçi) ────────────────────┐
- sorgu ─► Preprocessor ─► terimler ─► aday = ⋃ postings(t)
- filtreler ─► ParametricIndex.allowed() ─────────► aday ∩ izinli
-                                   │
-                                   ▼
-               ZoneScorer (Boole / Kısmi / Kosinüs) → sᵢ(q,d)
-                                   │
-                    score = Σ gᵢ·sᵢ  (+ λ·puan)  → heap top-k
-                                   │
-                    SearchResponse (sonuç, zone katkıları, süre)
-                                   │
-               ┌───────────────────┼─────────────────────┐
-               ▼                   ▼                     ▼
-          Streamlit (app.py)   CLI (cli.py)       experiments.py
+ARAMA     "20.000 tl altı samsung telefon"
+  1. parse_query             metin: "samsung telefon"      filtre: fiyat <= 20.000
+  2. Preprocessor            terimler: samsu, telef
+  3. ParametricIndex.select  izin verilen ürünler
+  4. Ranker.score            izin verilen ürünlerde  Σ g·s
+  5. heapq                   ilk k sonuç + alan katkıları
 ```
 
-### 3.1 Modüller (`zone_search/`)
+### 3.1 Modüller
 
-| Modül | Sınıf / fonksiyon | Görev |
-|---|---|---|
-| `catalog.py` | `Product`, `load_catalog` | CSV/JSON okuma, doğrulama (tekrar eden id, eksik dosya) |
-| `preprocessing.py` | `Preprocessor` | Türkçe case-folding, kesme işareti, tokenization, durak kelime, F5/Snowball |
-| `zone_index.py` | `ZoneIndex` | Zone kodlu postings, zone'a özgü df ve idf, lnc normları |
-| `parametric.py` | `ParametricIndex`, `Filters` | Fiyat/puan aralık sorguları (O(log N)), kategori kümesi, kesişim |
-| `scoring.py` | `ZoneWeights`, `Binary/Fractional/CosineZoneScorer` | sᵢ hesaplama ve Σgᵢsᵢ |
-| `engine.py` | `ZoneSearchEngine` | Sorgu hattı, top-k seçimi, skor dökümü |
-| `evaluation.py` | `evaluate_run`, `ndcg_at_k`, … | IR metrikleri |
-| `click_model.py` | `pbm_expected_ctr`, `err`, `simulate_cascade` | Tahmini CTR |
-| `highlight.py` | `highlight`, `snippet` | Sorgu terimi vurgulama (gövdelenmiş eşleşme) |
-| `experiments.py` | `main` | E1–E10 deneyleri, CSV ve grafik üretimi |
-| `cli.py` | `search / compare / evaluate / stats` | Komut satırı demo |
-| `app.py` | Streamlit | Web demo: arama, ağırlık karşılaştırma, test sorguları, deney sonuçları |
+| Modül | Görev |
+|---|---|
+| `catalog.py` | CSV / JSON okur; eksik alan, bozuk sayı, tekrar eden numara için açıklayıcı hata verir |
+| `preprocessing.py` | Türkçe küçük harf, kesme işareti, durak kelime, gövdeleme, harf katlama |
+| `index.py` | Zone kodlu ters dizin, sıralı liste kesişimi, sıkıştırılmış olarak diske yazma |
+| `scoring.py` | `Ranker` soyut sınıfı ve altı yöntem |
+| `parametric.py`, `query_parser.py` | Filtreler; "10-20 bin tl", "4 yıldız üstü" gibi ifadeleri filtreye çevirme |
+| `intent.py` | Kategori tahmini |
+| `engine.py` | Sorgu hattı, ilk k seçimi, skor dökümü |
+| `evaluation.py`, `clicks.py`, `learning.py`, `significance.py` | Metrikler, tıklama modelleri, ağırlık öğrenme, istatistik testleri |
+| `experiments/`, `app.py`, `main.py` | Deneyler, web arayüzü, ana çalıştırma dosyası |
 
-### 3.2 Tasarım kararları
-- **Ortak ön işleme hattı:** Aynı `Preprocessor` nesnesi indeksleme, sorgu ve vurgulamada kullanılır. Böylece
-  "Telefonları" ile "telefon" tutarlı biçimde eşleşir.
-- **Türkçe'ye özgü kurallar:** Python'un `lower()` fonksiyonu "I" harfini "i" yapar. Türkçede doğrusu "ı" olduğu için
-  özel dönüşüm yazılmıştır. Kesme işaretinde kısa parça ek sayılıp atılır ("iPhone'a" → iphone), uzun parça
-  birleştirilir ("De'Longhi" → delonghi).
-- **F5 gövdeleme:** Rakam içeren tokenlar (a55, 128) model kodu olduğu için kırpılmaz.
-- **Önce filtre, sonra skor:** Parametrik filtre kümesi aday kümeyle skorlamadan önce kesiştirilir. Kesişimler
-  en küçük kümeden başlar (IIR: işlem sırası optimizasyonu).
-- **Açıklanabilirlik:** Her sonuç zone başına sᵢ ve gᵢ·sᵢ katkısını taşır. Arayüzde renkli çubukla gösterilir.
-- **Hata yönetimi:** Negatif/sıfır ağırlık, ters fiyat aralığı, 0–5 dışı puan, bilinmeyen skorlayıcı ve geçersiz
-  katalog satırları anlamlı `ValueError` mesajlarıyla reddedilir. CLI bunları çıkış kodu 2 ile raporlar.
+Yeni bir sıralama yöntemi eklemek için `Ranker` sınıfından türeyip `RANKERS` sözlüğüne yazmak yeterlidir; komut satırı ve arayüz onu kendiliğinden listeler. Arama çekirdeği yalnızca `snowballstemmer` paketine bağlıdır.
 
-### 3.3 Karmaşıklık
+### 3.2 İndeks yapısı
+
+IIR iki tasarım önerir: her alana ayrı sözlük veya alanı gönderim listesine kodlamak. İkincisi seçildi. Her terimin listesi (ürün no, dört alanın tf değerleri) çiftlerinden oluşur ve ürün numarasına göre sıralıdır. Sözlük tek kalır (618 terim, 58.636 gönderim), bir terimin bütün alanları tek taramada okunur.
+
+Boole skorlayıcı bu listeleri iki işaretçiyle O(x + y) sürede kesiştirir. Her gönderim, terimin geçtiği alanların bit maskesini taşır; maskelerin VE'si bütün terimleri birlikte içeren alanları verir. Kosinüs, kısmi ve BM25F terim terim (TAAT) toplama yapar.
+
+### 3.3 Türkçe ön işleme
+
+1. Küçük harf: I → ı, İ → i. Python'un `lower()` fonksiyonu bunu yanlış yapar.
+2. Kesme işareti: "iPhone'a" → iphone, "De'Longhi" → delonghi.
+3. Durak kelime temizliği. Harf katlamadan önce yapılır; yoksa "şu" ile "su geçirmez"deki "su" karışır.
+4. F5 gövdeleme: ilk 5 harf. Rakam içeren kodlar (a55, 1000xm5) kırpılmaz.
+5. Harf katlama: ı → i, ş → s. "kulaklik" yazan kullanıcıyı destekler. "Inspiron" gibi adların Türkçe kuralla "ınspiron" olup bulunamaması da böyle önlenir.
+
+### 3.4 Karmaşıklık
 
 | İşlem | Zaman |
 |---|---|
-| İndeks inşası | O(Σ_d Σ_z \|z(d)\|), yani toplam token sayısında doğrusal |
-| Aday kümesi | O(Σ_{t∈q} df_t) |
-| Parametrik aralık | O(log N + m), m = aralıktaki ürün sayısı |
-| Zone skorlama | O(\|aday\| · \|q\| · ℓ), ℓ = 4 zone |
-| Top-k seçimi | O(\|aday\| · log k) (heap) |
+| İndeks kurma | O(T), T: toplam kelime sayısı |
+| Kosinüs / kısmi / BM25F | O(ℓ · Σ df<sub>t</sub>), ℓ = 4 alan |
+| Boole kesişimi | O(Σ df<sub>t</sub>) |
+| İlk k seçimi | O(n log k), n: eşleşen ürün |
 
----
+## 4. Metodoloji
 
-## 4. Veri seti
-Gerçek ürün kataloglarında sorgu bazlı alakalılık etiketi bulunmadığından, katalog `data/generate_catalog.py`
-ile sabit tohumla (seed = 42) üretilmiştir: **1.014 ürün, 12 kategori**, 8 ana ürün kategorisinde 37 marka
-ve 4 aksesuar kategorisi. Her ürünün gizli niteliklerinden (gerçek kategori, marka, model, özellik etiketleri)
-**46 test sorgusu** için dereceli alakalılık etiketleri hesaplanır. Etiketler metinden değil bu nitelikten türetildiği
-için ağırlık karşılaştırması adildir. Gerçekçi gürültü kaynakları bilinçli olarak eklenmiştir: markasız başlıklar
-(%35), aksesuar başlıklarında başka markaların model adları, açıklamalarda uyumluluk ifadeleri, yorumlarda rakip
-marka kıyaslamaları ve az sayıda anahtar kelime doldurma (keyword stuffing) örneği. Katalog CSV ve JSON olarak
-sunulur. İki formattan kurulan indeksler aynı sıralamayı verir (entegrasyon testiyle doğrulanmıştır).
+### 4.1 Veri
 
----
+**Sentetik katalog.** 1.828 ürün, 12 kategori, 114 sorgu. Ürün önce gizli niteliklerle yaratılır, metin sonra yazılır; alaka dereceleri niteliklerden hesaplanır. Böylece etiketler metin eşleşmesine bakmaz. Gerçek pazaryeri sorunları (markasız başlık, rakip marka anan yorum, uyumlu aksesuar, anahtar kelime tekrarı) ayarlanabilir oranlarla eklenir.
 
-## 5. Bulgular (özet)
-Ayrıntılar ve tüm tablolar: `docs/DENEY_RAPORU.md`.
+**Gerçek veri.** Amazon ESCI veri setinden 500 test ve 200 geliştirme sorgusu, 13.956 ürün (Reddy vd., 2022). Etiketler insanlar tarafından verilmiştir. Yorum alanı yoktur ve dili İngilizcedir.
+
+### 4.2 Deney ve ölçüm
+
+- **Karşılaştırılanlar:** altı ağırlık ayarı, dört alan ağırlıklı yöntem (kosinüs, kısmi, Boole, BM25F) ve alan ayrımı yapmayan iki referans (BM25, TF-IDF).
+- **Metrikler:** NDCG@10 (ana ölçü, kazanç 2^derece − 1), MAP@10, P@k, MRR ve tahmini CTR@10.
+- **İstatistik:** aynı sorgular üzerinde eşleştirilmiş Wilcoxon testi, çoklu karşılaştırma için Holm düzeltmesi (Holm, 1979), sorgular üzerinden bootstrap güven aralığı.
+- **Öğrenme:** ağırlıklar 5 katlı çapraz doğrulamayla, eğitimde görülmeyen sorgularda ölçüldü.
+- **Dayanıklılık:** gürültü oranları tarandı, 20 farklı tohumla yeni katalog üretildi, sonuçlar gerçek veride tekrarlandı.
+
+Bütün tablolar `python main.py experiments` ile yeniden üretilir.
+
+## 5. Bulgular
+
+Bütün tablolar ve yöntem ayrıntıları `docs/DENEY_RAPORU.md` dosyasındadır.
+
+![Ağırlık ayarları](figures/e1_agirlik_ayarlari.png)
 
 | Bulgu | Kanıt |
 |---|---|
-| Zone ağırlıklandırma tek alana göre anlamlı ölçüde üstün | NDCG@10 0.873 vs 0.651, Wilcoxon p = 0.0003 |
-| Hoca ağırlıkları dayanıklı ve iyi genelleşiyor | 286 kombinasyonda 25. sıra; çapraz doğrulamada iki katta da öğrenilen ağırlıklardan iyi |
-| Yorum zone'u gürültülü | Yorum ağırlığı 0.5'e çıkınca yanlış marka oranı %7.5 → %29.4, MAP 0.809 → 0.345 (kısmi) |
-| Boole tanımı çok terimli sorguda katı | Boole 0.816 vs Kısmi 0.876 vs Kosinüs 0.873 NDCG@10 |
-| Kategori filtresi niyet karışıklığını çözer | NDCG@10 0.897 → 0.970; aksesuar sorguları 0.50 → 1.00 |
-| Filtreler sorguyu hızlandırır | 0.80 ms → 0.06 ms (kategori + fiyat + puan) |
-| Ürün puanı (λ) küçük dozda faydalı | λ = 0.2: NDCG −0.01, ilk 10'un ort. puanı 4.21 → 4.40 |
-| Sistem hızlı | Ort. 0.94 ms/sorgu (≈1.070 sorgu/sn), indeks 70 ms |
+| Alan ağırlığı işe yarıyor | NDCG@10 0,896; yalnızca başlık 0,666, düz BM25 0,715; p < 0,001 |
+| Tahmini CTR da aynı yönde | CTR@10 0,254; yalnızca başlık 0,192, yorum ağırlıklı 0,184 |
+| Yoruma yüksek ağırlık zararlı | Yanlış markalı ürün oranı %0,9 → %22,1 |
+| Sonuç rastgeleliğe bağlı değil | Üretilen 20 katalogun 20'sinde de proje ağırlıkları birinci |
+| Kazancın kaynağı aksesuarlar ve özellikler | Yalnızca başlığa göre fark: varsayılan 0,262, aksesuarsız katalogda 0,114 |
+| Kosinüste ağırlık öğrenmek kazandırmıyor | Çapraz doğrulamada +0,003, p = 0,83 |
+| Kısmi yöntemde kazandırıyor | +0,029, p = 0,014; ağırlık 0,50 / 0,40 / 0,10 / 0,00 |
+| Kategori filtresi niyet karışıklığını çözüyor | NDCG@10 0,886 → 0,980 |
+| Gerçek veride etki küçük | ESCI'de yalnızca başlığa göre +0,0023 NDCG, anlamsız |
+| Hızlı | Ortalama 1,5 ms; 43.872 üründe 52 ms |
 
----
+## 6. Tartışma
 
-## 6. Kullanıcı arayüzleri
-- **Web (Streamlit, `streamlit run app.py`):** Kenar çubuğunda skorlayıcı seçimi, hazır veya elle ağırlık girişi,
-  λ, k ve parametrik filtreler bulunur. 4 sekme vardır: *Arama* (vurgulu sonuçlar ve zone katkı çubuğu),
-  *Ağırlık Karşılaştırma* (iki ağırlık seti yan yana ve ortak sonuç sayısı), *Test Sorguları* (her sonucun
-  alakalılık derecesi ve metrikler), *Deney Sonuçları* (tablolar ve grafikler).
-- **CLI:** `search` (filtreler, `--explain` ile zone dökümü), `compare`, `evaluate`, `stats`.
+**Alan ağırlığı ne zaman değerlidir?** Sentetik katalogda kazanç büyük, Amazon verisinde küçük çıktı. Nedenleri tek tek kaldıran deney, kazancın iki kaynağı olduğunu gösterdi: katalogdaki aksesuarlar ve başlıkta yazmayan özellikler. İkisi de yokken yalnızca başlıkta arama proje ağırlıklarına yetişiyor (fark 0,001). ESCI'de adayların yalnızca %3,5'i tamamlayıcı ürün olduğu için kazancın küçük kalması bununla uyumlu. Sonuç: alan ağırlığı, ana ürünle aksesuarın karıştığı ve bilginin alanlara dağıldığı kataloglarda değerlidir.
+
+**Sabit ağırlığın sınırı.** Marka ağırlığını artırmak "iphone 15" gibi model aramalarını düzeltir, "samsung telefon kılıfı" gibi aksesuar aramalarını bozar. Hiçbir sabit ağırlık ikisini birden çözmez. Kategoriyi otomatik tahmin edip uygulamak da güvenilir olmadı; yanlış tahmin doğru sonuçları tamamen siliyor. Arayüz bu yüzden kategoriyi öneri olarak sunar ve kararı kullanıcıya bırakır.
+
+**CTR bir kalite ölçüsü müdür?** Konum tabanlı modelde evet. Kullanıcının tatmin olunca durduğu modelde kötü listeler daha çok tıklama alabiliyor. CTR'ı alaka ölçüleriyle birlikte okumak gerekir.
+
+## 7. Arayüz
 
 ![Arama ekranı](figures/demo_arama.png)
 
----
+- **Arama:** vurgulu sonuçlar, alan katkı çubuğu, kategori ve marka dağılımı, kategori önerileri, skorun adım adım hesabı.
+- **Ağırlık karşılaştırma:** aynı sorgu iki ağırlıkla yan yana; test sorgularında NDCG ve tahmini CTR.
+- **Test sorguları** ve **Deney sonuçları:** etiketli sorgularda metrikler, bütün tablo ve grafikler.
 
-## 7. Sınırlılıklar ve gelecek çalışmalar
-1. **Sabit ağırlıkların sorgu tipine göre yetersizliği:** Aksesuar ve model sorguları en zor tiplerdir. Sorgu
-   niyeti sınıflandırıcısıyla (ör. sorgudan kategori tahmini) **sorguya göre dinamik ağırlık** veya otomatik
-   kategori filtresi uygulanabilir.
-2. **Zone uzunluk normalizasyonu:** Kosinüs normalizasyonu kısa aksesuar başlıklarını ödüllendirir. BM25F gibi
-   zone başına uzunluk parametreli bir modelle karşılaştırılabilir.
-3. **Gerçek veri ve gerçek tıklamalar:** Bulgular gerçek bir pazaryeri kataloğu ve tıklama logu ile doğrulanmalı,
-   tıklama modeli parametreleri logdan kestirilmelidir.
-4. **Ölçek:** Bellek içi Python sözlükleri 10⁵–10⁶ ürüne kadar yeterlidir. Daha büyük kataloglar için disk tabanlı
-   indeks ve postings sıkıştırma gerekir.
-5. **Yazım hatası toleransı:** "samsng" gibi hatalı sorgular için k-gram/edit distance tabanlı düzeltme eklenebilir.
+![Karşılaştırma ekranı](figures/demo_karsilastirma.png)
 
----
+Komut satırı aynı işlevleri sunar (`search`, `compare`, `explain`, `evaluate`, `stats`, `index`).
 
-## 8. Kurulum ve yeniden üretilebilirlik
-Python 3.10+ gerekir; ortam değişkeni veya API anahtarı yoktur. Ayrıntılı adımlar README.md'dedir.
-```bash
-git clone https://github.com/KULLANICI_ADI/zone-search.git && cd zone-search
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-python main.py                 # demo + değerlendirme
-python main.py web             # web arayüzü
-python main.py experiments     # tüm deneyler, tablolar, grafikler
-python -m pytest -q            # 38 test
-```
+## 8. Doğrulama
+
+112 otomatik test vardır. Skor formülleri, metrikler ve tıklama modelleri elle hesaplanmış değerlerle karşılaştırılır. Ayrıca deneylerde kullanılan hızlı hesap yolunun gerçek motorla aynı sıralamayı verdiği, depodaki verinin üreticiyle birebir aynı olduğu ve web arayüzünün hatasız açıldığı denetlenir.
+
+## 9. Sınırlılıklar ve gelecek çalışma
+
+- Katalog ve sorgular sentetiktir, CTR tahmindir. Gerçek tıklama kaydıyla doğrulama gerekir.
+- Yorum alanının ağırlığı gerçek veriyle sınanamadı.
+- F5 gövdeleme "kablosuz" ile "kablolu"yu ayıramaz; morfolojik çözümleyici denenebilir.
+- Eş anlamlılar bağlanmaz: "laptop" araması, başlığında yalnızca "dizüstü bilgisayar" yazan ürünü kaçırabilir.
+- Ağırlıklar sorgudan bağımsızdır. Sorgu tipine göre ağırlık seçmek model ve aksesuar aramalarını birlikte iyileştirebilir.
+
+## 10. Modül sorumluları
+
+| Üye | Modüller |
+|---|---|
+| Murat Bolat | `scoring.py`, `engine.py`, `query_parser.py`, `app.py`, `main.py` |
+| Melik Şahin | `data/`, `catalog.py`, `preprocessing.py`, `index.py` |
+| Çağan Bartu Dağlıoğlu | `parametric.py`, `intent.py`, `evaluation.py`, `clicks.py`, `experiments/` |
 
 ## Kaynaklar
-1. Manning, C. D., Raghavan, P., Schütze, H. (2008). *Introduction to Information Retrieval*. Cambridge University
-   Press. Bölüm 6.1 (Parametric and zone indexes, Weighted zone scoring, Learning weights), 6.3–6.4, 7.1.4, 8.
-2. Craswell, N., Zoeter, O., Taylor, M., Ramsey, B. (2008). An experimental comparison of click position-bias models. *WSDM*.
-3. Chapelle, O., Metzler, D., Zhang, Y., Grinspan, P. (2009). Expected reciprocal rank for graded relevance. *CIKM*.
-4. Chuklin, A., Markov, I., de Rijke, M. (2015). *Click Models for Web Search*. Morgan & Claypool.
-5. Can, F., Kocberber, S., Balcik, E., Kaynak, C., Ocalan, H. C., Vursavas, O. M. (2008). Information retrieval on
-   Turkish texts. *JASIST*, 59(3), 407–421.
-6. Robertson, S., Zaragoza, H., Taylor, M. (2004). Simple BM25 extension to multiple weighted fields. *CIKM*.
+
+1. Manning, C. D., Raghavan, P., Schütze, H. (2008). *Introduction to Information Retrieval*. Cambridge University Press.
+2. Robertson, S., Zaragoza, H., Taylor, M. (2004). Simple BM25 extension to multiple weighted fields. *CIKM*, 42-49.
+3. Can, F., Kocberber, S., Balcik, E., Kaynak, C., Ocalan, H. C., Vursavas, O. M. (2008). Information retrieval on Turkish texts. *JASIST*, 59(3), 407-421.
+4. Craswell, N., Zoeter, O., Taylor, M., Ramsey, B. (2008). An experimental comparison of click position-bias models. *WSDM*.
+5. Guo, F., Liu, C., Wang, Y. M. (2009). Efficient multiple-click models in web search. *WSDM*.
+6. Chapelle, O., Metzler, D., Zhang, Y., Grinspan, P. (2009). Expected reciprocal rank for graded relevance. *CIKM*.
+7. Wang, S. (2024). *Effective and secure federated online learning to rank*. arXiv:2412.19069.
+8. Reddy, C. K., vd. (2022). Shopping Queries Dataset: A large-scale ESCI benchmark for improving product search. arXiv:2206.06588.
+9. Holm, S. (1979). A simple sequentially rejective multiple test procedure. *Scandinavian Journal of Statistics*, 6(2), 65-70.

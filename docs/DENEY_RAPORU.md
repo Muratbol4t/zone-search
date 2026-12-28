@@ -1,284 +1,278 @@
 # Deneysel Karşılaştırma Raporu
-**Proje 1.2 — Çok Alanlı (Zone / Parametric) E-Ticaret Ürün Arama Motoru**
-Akıllı Bilgi Erişim Sistemleri ve Metin Analitiği · 2026-2027 Güz
 
-**GitHub deposu:** https://github.com/KULLANICI_ADI/zone-search
+**Çok Alanlı (Zone / Parametric) E-Ticaret Ürün Arama Motoru (Proje 1.2)**
+Akıllı Bilgi Erişim Sistemleri ve Metin Analitiği, 2026-2027 Güz
 
 | Öğrenci No | Ad Soyad |
 |---|---|
-| 229920308 | Murat Bolat (Ekip lideri) |
+| 229920308 | Murat Bolat (ekip lideri) |
 | 220911843 | Melik Şahin |
 | 220911846 | Çağan Bartu Dağlıoğlu |
 
-Tüm sayılar tek bir komutla yeniden üretilebilir:
-```bash
-python main.py experiments      # ~1 dk; çıktılar: results/*.csv, docs/figures/*.png
-```
+GitHub: https://github.com/KULLANICI_ADI/zone-search
 
----
+Araştırma sorusu: farklı alan (zone) ağırlıkları arama hassasiyetini ve kullanıcı tıklama oranı (CTR) tahminini nasıl etkiler?
 
-## 1. Deney düzeneği
+## Kısa cevap
 
-| Öğe | Değer |
+- Projede verilen 0,4 / 0,3 / 0,2 / 0,1 ağırlıkları, denenen altı ayar içinde kosinüs yönteminde en iyi sonucu verdi: NDCG@10 = 0,896. Yalnızca başlıkta arama 0,666, alan ayrımı yapmayan BM25 0,715 aldı.
+- Tahmini CTR@10, yalnızca başlıkla aramada %24, yorum ağırlıklı aramada %28 daha düşük.
+- Sonuç üreticinin rastgeleliğine bağlı değil: rastgele üretilen 20 farklı katalogun 20'sinde de proje ağırlıkları birinci oldu.
+- Gerçek Amazon verisinde aynı ağırlıklar denenen sabit kosinüs ayarları içinde yine birinci, ama fark çok küçük: yalnızca başlığa göre +0,002 NDCG, istatistiksel olarak anlamsız. Sentetik katalogdaki büyük fark gerçek veriye aynen taşınmıyor.
+- En zayıf nokta model aramaları ("iphone 15"): kılıf ve şarj aletleri telefonun önüne geçiyor. Kullanıcı kategoriyi seçince bu sorgularda NDCG@10 0,66'dan 0,99'a çıkıyor.
+
+## 1. Deney düzeni
+
+**Katalog.** 1.828 Türkçe ürün, 8 ana kategori ve 4 aksesuar kategorisi. Her ürün önce gizli niteliklerle (kategori, marka, model, özellikler) yaratılır, metinler sonra yazılır. Alaka dereceleri metinden değil bu niteliklerden hesaplanır; açıklamasında yazmasa bile OLED panelli bir televizyon "oled televizyon" için alakalıdır.
+
+**Bilerek eklenen sorunlar.** Ana ürünlerin yaklaşık %35'inin başlığında marka yok; %4'ünde marka alanı "Diğer"; özelliklerin %25'i açıklamada geçmiyor; yorumların %30'u rakip markayı anıyor; aksesuar başlıklarında başka markanın modeli yazıyor; açıklamaların %6'sında anahtar kelime tekrarı var.
+
+**Sorgular.** 114 sorgu: marka + kategori (32), marka (10), model (20), özellik + kategori (26), marka + özellik (14), aksesuar (12). Derece 2: istenen ürün; 1: doğru kategori, bir koşul eksik; 0: alakasız.
+
+**Ağırlık ayarları** (başlık / marka / açıklama / yorum):
+
+| Ayar | Ağırlık |
 |---|---|
-| Katalog | 1.014 ürün, 12 kategori (8 ana ürün + 4 aksesuar kategorisi), 4 zone: başlık, marka, açıklama, yorum |
-| Test sorguları | 46 sorgu, 5 tip: Marka+Kategori (22), Sadece Marka (4), Model Adı (6), Kategori+Özellik (10), Aksesuar (4) |
-| Alakalılık | Dereceli: 2 = tam istenen ürün, 1 = kısmen alakalı (doğru kategori/yanlış marka vb.), 0 = alakasız |
-| Ön işleme | Türkçe case-folding (I→ı, İ→i), kesme işareti kuralı, durak kelime temizliği, F5 gövdeleme |
-| Skorlayıcılar | Boole WZS (IIR klasik), Kısmi WZS, Kosinüs WZS (lnc.ltc, zone'a özgü IDF) |
-| Metrikler | P@1, P@5, P@10, R@10, MAP@10, MRR, NDCG@10, tahmini CTR (PBM), CTR@3, ERR, beklenen tıklama |
-| Anlamlılık | Eşleştirilmiş t-testi ve Wilcoxon işaretli sıra testi (sorgu başına NDCG@10) |
-
-**Alakalılık etiketleri nasıl üretildi?** Katalog, gizli yapısal niteliklerden (gerçek kategori, marka, model,
-özellik etiketleri) üretilmiştir. Etiketler bu gizli niteliklerden hesaplanır, **metinden değil**. Böylece bir
-ağırlık setinin "metinde kelime eşleştirerek" etiketleri kopyalaması mümkün değildir. Katalogda bilinçli olarak
-gerçek pazaryeri gürültüleri vardır: başlığında başka markanın modeli geçen aksesuarlar
-("Apple iPhone 15 Uyumlu Silikon Kılıf", marka: Spigen), başlıkların %35'inde markanın yazmaması,
-açıklamalarda uyumluluk ifadeleri ve yorumlarda rakip marka kıyaslamaları
-("Daha önce Samsung telefon kullanıyordum").
-
----
-
-## 2. E1 — Zone ağırlık kombinasyonları
-
-![E1](figures/e1_weight_configs.png)
-
-**Kosinüs WZS (lnc.ltc)** — 46 sorgu ortalaması
-
-| Konfigürasyon | g (Başlık/Marka/Açıklama/Yorum) | NDCG@10 | MAP@10 | P@5 | P@10 | MRR | CTR@3 | ERR |
-|---|---|---|---|---|---|---|---|---|
-| **Hoca** | 0.40 / 0.30 / 0.20 / 0.10 | 0.873 | 0.826 | 0.870 | 0.837 | 0.900 | 0.872 | 0.779 |
-| Eşit | 0.25 / 0.25 / 0.25 / 0.25 | 0.879 | 0.828 | 0.865 | 0.839 | 0.913 | 0.880 | 0.791 |
-| Sadece Başlık | 1 / 0 / 0 / 0 | 0.651 | 0.522 | 0.591 | 0.589 | 0.669 | 0.648 | 0.597 |
-| Marka Ağırlıklı | 0.30 / 0.50 / 0.15 / 0.05 | 0.871 | 0.825 | 0.870 | 0.833 | 0.900 | 0.873 | 0.780 |
-| Açıklama Ağırlıklı | 0.20 / 0.10 / 0.60 / 0.10 | 0.827 | 0.706 | 0.826 | 0.739 | **0.973** | **0.927** | **0.835** |
-| Yorum Ağırlıklı | 0.20 / 0.10 / 0.20 / 0.50 | 0.802 | 0.644 | 0.774 | 0.704 | 0.877 | 0.864 | 0.773 |
-| Öğrenilmiş (ızgara) | 0.30 / 0.20 / 0.30 / 0.20 | **0.880** | **0.829** | 0.865 | **0.841** | 0.915 | 0.880 | 0.793 |
-
-**Kısmi WZS** — en iyi skorlayıcı-konfigürasyon çifti MAP açısından burada çıkmıştır
-
-| Konfigürasyon | NDCG@10 | MAP@10 | P@5 | P@10 | MRR | CTR@3 |
-|---|---|---|---|---|---|---|
-| **Hoca** | 0.876 | 0.809 | **0.891** | 0.815 | **0.955** | **0.915** |
-| Eşit | 0.834 | 0.709 | 0.817 | 0.750 | 0.934 | 0.903 |
-| Sadece Başlık | 0.738 | 0.584 | 0.717 | 0.626 | 0.861 | 0.842 |
-| Marka Ağırlıklı | **0.884** | **0.838** | 0.883 | **0.844** | 0.931 | 0.896 |
-| Açıklama Ağırlıklı | 0.719 | 0.608 | 0.696 | 0.617 | 0.855 | 0.846 |
-| Yorum Ağırlıklı | 0.564 | 0.345 | 0.413 | 0.415 | 0.550 | 0.653 |
-
-**Boole WZS** (IIR'deki klasik tanım): Hoca ağırlıkları NDCG@10 = 0.816, Yorum Ağırlıklı 0.550. Boole tanımı
-çok terimli sorgularda zone'un *tüm* terimleri içermesini istediği için ("samsung telefon" → marka zone'unda
-"telefon" yok → s_marka = 0) her iki daha esnek skorlayıcının da gerisinde kalmıştır.
-
-**Bulgular**
-1. **Tek alan yetersizdir.** "Sadece Başlık" bütün skorlayıcılarda en kötü iki konfigürasyondan biridir
-   (kosinüste NDCG 0.651, Hoca'ya göre −0.22). Başlıkların %35'inde marka yoktur; marka zone'u bu bilgiyi telafi eder.
-2. **Yorum zone'una yüksek ağırlık vermek zararlıdır.** Yorumlar rakip marka adlarıyla doludur. Yorum Ağırlıklı
-   konfigürasyon kısmi skorlayıcıda MAP'i 0.809'dan 0.345'e düşürür.
-3. **Hocanın ağırlıkları güçlü ve dengeli bir seçimdir.** Kosinüs skorlayıcıda Eşit ve Öğrenilmiş ağırlıklardan
-   farkı istatistiksel olarak anlamsızdır (bkz. E4). Kısmi skorlayıcıda en yüksek P@5, MRR ve CTR@3 değerleri Hoca ağırlıklarına aittir.
-4. **Metrikler farklı şeyleri ölçer.** "Açıklama Ağırlıklı" en yüksek MRR ve CTR@3'e sahiptir, ama NDCG ve MAP'te
-   geridedir. Bu ayar, aksesuar sorgularında ilk sonucu doğru getirir ama listenin geri kalanında yanlış markaları
-   öne çıkarır (E5). İlk sonuca odaklanan metrikler (MRR, CTR@3) ile listenin tamamını ölçen metrikler (NDCG, MAP)
-   farklı ağırlıkları ödüllendirebilir.
-
----
-
-## 3. E2 — Ağırlıkların öğrenilmesi (ızgara arama + çapraz doğrulama)
-
-IIR 6.1.2'de önerildiği gibi zone ağırlıkları etiketli örneklerden öğrenilebilir. 0.1 adımlı simpleks üzerindeki
-**286 ağırlık kombinasyonunun tamamı** denenmiştir (g₁+g₂+g₃+g₄ = 1, kosinüs skorlayıcı).
-
-![E2](figures/e2_weight_heatmap.png)
-
-| | Değer |
-|---|---|
-| Tüm veride en iyi ağırlık | 0.30 / 0.20 / 0.30 / 0.20 → NDCG@10 = 0.8805 |
-| Hoca ağırlıklarının sırası | 286 kombinasyon içinde **25.** (NDCG 0.8725, en iyiden yalnızca 0.008 düşük) |
-
-**2-katlı çapraz doğrulama** (sorgular tek/çift olarak ikiye bölündü):
+| Proje | 0,40 / 0,30 / 0,20 / 0,10 |
+| Eşit | 0,25 / 0,25 / 0,25 / 0,25 |
+| Sadece başlık | 1,00 / 0,00 / 0,00 / 0,00 |
+| Marka ağırlıklı | 0,30 / 0,50 / 0,15 / 0,05 |
+| Açıklama ağırlıklı | 0,20 / 0,10 / 0,60 / 0,10 |
+| Yorum ağırlıklı | 0,20 / 0,10 / 0,20 / 0,50 |
 
-| Kat | Eğitimde öğrenilen | Eğitim NDCG | **Test NDCG (öğrenilen)** | **Test NDCG (Hoca)** |
-|---|---|---|---|---|
-| 1 | 0.40 / 0.10 / 0.40 / 0.10 | 0.901 | 0.839 | **0.866** |
-| 2 | 0.60 / 0.20 / 0.20 / 0.00 | 0.891 | 0.862 | **0.879** |
-
-**Yorum:** Öğrenilen ağırlıklar eğitim kümesinde daha yüksek skor alsa da, görülmemiş sorgularda **her iki katta da**
-Hoca'nın sabit ağırlıklarından daha kötüdür. 46 sorgu ile ağırlık öğrenmek aşırı öğrenmeye (overfitting) yol açar.
-Isı haritasında Hoca noktasının (★) geniş ve düz bir "yüksek başarım platosunun" içinde olması, bu seçimin küçük
-ağırlık değişikliklerine karşı **dayanıklı** olduğunu gösterir. En kötü bölge marka ağırlığının 0 olduğu alt satırdır.
-
----
-
-## 4. E3 — Sorgu tipine göre başarım (Kosinüs WZS, NDCG@10)
-
-![E3](figures/e3_by_query_type.png)
-
-| Konfigürasyon | Marka+Kategori | Sadece Marka | Model Adı | Kategori+Özellik | Aksesuar |
-|---|---|---|---|---|---|
-| Hoca | 0.972 | 1.000 | 0.642 | 0.891 | 0.500 |
-| Eşit | 0.987 | 1.000 | 0.646 | 0.884 | 0.500 |
-| Sadece Başlık | 0.718 | 0.365 | 0.618 | 0.499 | **1.000** |
-| Açıklama Ağırlıklı | 0.788 | 0.929 | 0.593 | **0.947** | 0.995 |
-| Yorum Ağırlıklı | 0.819 | 0.932 | 0.646 | 0.892 | 0.590 |
+**Yöntemler.** Üç Weighted Zone Score türü (kosinüs, kısmi, Boole), BM25F ve alan ayrımı yapmayan iki referans (BM25, TF-IDF). Aksi yazılmadıkça sonuçlar kosinüs yöntemine aittir.
 
-- **Marka içeren sorgularda** marka zone'u belirleyicidir. "Sadece Başlık" ile "samsung" sorgusunun NDCG'si 0.365'e düşer.
-- **Aksesuar sorguları** ters yönde çalışır. "samsung telefon kılıfı" sorgusunda marka zone'u (Samsung) telefonları
-  kılıfların önüne çeker (NDCG 0.50). Hiçbir sabit ağırlık her sorgu tipi için en iyi değildir. Bu, **sorgu niyetine göre
-  ağırlık seçimi** ya da **kategori filtresi** ihtiyacını gösterir (bkz. E6).
-- **Model adı sorguları** ("iphone 15", "galaxy a55") en zor tiptir (≈0.64). Kısa aksesuar başlıkları
-  ("Apple iPhone 15 Uyumlu Silikon Kılıf") sorguyla neredeyse birebir eşleşir ve kosinüs normalizasyonu kısa
-  başlıkları ödüllendirir.
+**Ölçüm.** NDCG@10 (kazanç 2^derece − 1), MAP@10, P@5, P@10, MRR ve tahmini CTR. Farklar aynı sorgular üzerinde eşleştirilmiş Wilcoxon testiyle sınandı, p değerleri Holm yöntemiyle düzeltildi. Güven aralıkları sorgular üzerinden 10.000 tekrarlı bootstrap ile bulundu.
 
----
+Gecikme dışındaki bütün sayılar `python main.py experiments` komutuyla aynen yeniden üretilir.
 
-## 5. E4 — İstatistiksel anlamlılık (Kosinüs WZS, NDCG@10, n = 46 sorgu)
+## 2. Ağırlık ayarları ve yöntemler (E1)
 
-| Karşılaştırma | Ortalama fark | Kazanan / kaybeden sorgu | t-testi p | Wilcoxon p | Anlamlı (α=0.05) |
-|---|---|---|---|---|---|
-| Eşit − Hoca | +0.006 | 7 / 7 | 0.363 | 0.502 | Hayır |
-| Sadece Başlık − Hoca | −0.221 | 6 / 27 | 0.0013 | 0.0003 | **Evet** |
-| Marka Ağırlıklı − Hoca | −0.002 | 4 / 4 | 0.381 | 0.711 | Hayır |
-| Açıklama Ağırlıklı − Hoca | −0.045 | 13 / 21 | 0.288 | 0.025 | **Evet** (Wilcoxon) |
-| Yorum Ağırlıklı − Hoca | −0.070 | 8 / 26 | 0.0008 | 0.0002 | **Evet** |
+![E1](figures/e1_agirlik_ayarlari.png)
 
-Hoca ağırlıklarından **anlamlı biçimde daha iyi** bir sabit konfigürasyon bulunamamıştır. Sadece Başlık, Yorum
-Ağırlıklı ve (Wilcoxon'a göre) Açıklama Ağırlıklı konfigürasyonları anlamlı biçimde daha kötüdür. NDCG farkları
-normal dağılmadığı için parametrik olmayan Wilcoxon testi daha güvenilirdir.
+Kosinüs yöntemi:
 
----
+| Ayar | NDCG@10 | MAP@10 | P@5 | P@10 | MRR |
+|---|---:|---:|---:|---:|---:|
+| Proje | 0,896 | 0,854 | 0,904 | 0,875 | 0,939 |
+| Eşit | 0,872 | 0,826 | 0,863 | 0,860 | 0,911 |
+| Sadece başlık | 0,666 | 0,557 | 0,596 | 0,639 | 0,670 |
+| Marka ağırlıklı | 0,875 | 0,847 | 0,875 | 0,865 | 0,895 |
+| Açıklama ağırlıklı | 0,730 | 0,649 | 0,693 | 0,702 | 0,756 |
+| Yorum ağırlıklı | 0,625 | 0,482 | 0,551 | 0,586 | 0,594 |
 
-## 6. E5 — Gürültü analizi (marka ve model sorguları, ilk 10 sonuç)
+- **Tek alan yetmiyor.** Yalnızca başlıkta aramada kısa aksesuar başlıkları öne geçiyor, "gürültü engelleyen" gibi özellikler ise başlıkta hiç yazmıyor (nedenler Bölüm 8'de ayrıştırıldı).
+- **Yoruma yüksek ağırlık vermek zararlı.** "Daha önce Samsung telefon kullanıyordum" yazan bir yorum, başka marka bir ürünü "samsung telefon" aramasına sokuyor.
+- **Tek bir "en iyi" ağırlık yok, yönteme bağlı.** Kısmi yöntemde marka ağırlıklı ayar (0,919) proje ağırlıklarını (0,901) geçiyor.
+- **Kitaptaki Boole tanımı katı kalıyor** (0,734). Bir alanın sorgudaki bütün terimleri içermesini istiyor; "samsung telefon" için marka alanı hiçbir zaman 1 alamıyor.
+- **BM25F de alan ağırlığından kazanıyor:** düz BM25 0,715, proje ağırlıklı BM25F 0,784.
 
-![E5](figures/e5_noise.png)
+## 3. İstatistiksel anlamlılık (E4)
 
-| Konfigürasyon | Aksesuar sızma oranı | Yanlış marka oranı |
-|---|---|---|
-| Hoca | 6.3% | 7.5% |
-| Eşit | 6.3% | 7.2% |
-| Sadece Başlık | **27.5%** | **36.9%** |
-| Açıklama Ağırlıklı | 13.4% | 26.9% |
-| Yorum Ağırlıklı | 6.3% | 29.4% |
+![E4](figures/e4_anlamlilik.png)
 
-Marka zone'u kaldırıldığında ilk 10 sonucun üçte biri yanlış markaya aittir. Yorum ağırlığı arttıkça yanlış marka
-oranı 7.5%'ten 29.4%'e çıkar. Bunun nedeni "Daha önce **Samsung** telefon kullanıyordum" gibi yorumlardır. Bu,
-yorum zone'una düşük (0.1) ağırlık verilmesini nicel olarak destekler.
+| Proje ağırlıklarına göre | NDCG@10 farkı | %95 GA | Kazanan / kaybeden sorgu | Wilcoxon p | Holm p | Anlamlı |
+|---|---:|---:|---:|---:|---:|---:|
+| Eşit | −0,023 | [−0,050; −0,000] | 9 / 28 | 0,004 | 0,008 | evet |
+| Sadece başlık | −0,230 | [−0,291; −0,171] | 5 / 57 | < 0,001 | < 0,001 | evet |
+| Marka ağırlıklı | −0,021 | [−0,065; +0,017] | 18 / 8 | 0,341 | 0,341 | hayır |
+| Açıklama ağırlıklı | −0,166 | [−0,219; −0,115] | 11 / 51 | < 0,001 | < 0,001 | evet |
+| Yorum ağırlıklı | −0,271 | [−0,333; −0,208] | 4 / 75 | < 0,001 | < 0,001 | evet |
+| BM25F | −0,112 | [−0,165; −0,062] | 12 / 30 | < 0,001 | < 0,001 | evet |
+| Düz BM25 | −0,181 | [−0,240; −0,124] | 8 / 53 | < 0,001 | < 0,001 | evet |
+| Düz TF-IDF | −0,194 | [−0,255; −0,137] | 7 / 60 | < 0,001 | < 0,001 | evet |
 
----
+Marka ağırlıklı ayar dışındaki bütün farklar düzeltmeden sonra da anlamlı. Eşit ağırlıkla fark küçük ve t-testi sınırda (p = 0,067); bu sonucu kesin saymamak gerekir.
 
-## 7. E6 — Parametrik filtrelerin etkisi
+## 4. Sorgu tipleri ve hata türleri (E3)
 
-Kategori niyeti bilinen 36 sorguda, sorgu metnine ek olarak doğru kategori filtresi uygulanmıştır (Hoca ağırlıkları, kosinüs):
+![E3](figures/e3_sorgu_tipi.png)
 
-| | Filtresiz | Kategori filtreli |
-|---|---|---|
-| NDCG@10 | 0.897 | **0.970** |
-| P@10 | 0.869 | **0.947** |
-| Aksesuar sorguları NDCG@10 | 0.500 | **1.000** |
+- **Model sorguları** en zor tip (0,66). "Apple iPhone 15 Uyumlu Silikon Kılıf" kısa bir başlık olduğu için uzunluk normu küçük kalıyor ve kılıf, telefonun kendisinden yüksek skor alıyor.
+- **Marka ağırlığını artırmanın bedeli var.** Model sorgularını düzeltiyor (0,66 → 0,76), aksesuar sorgularını bozuyor (0,99 → 0,58): "samsung telefon kılıfı" yazınca kılıf yerine Samsung telefon geliyor.
 
-Filtreler, zone ağırlıklarının çözemediği niyet karışıklığını (telefon mu, kılıf mı?) tamamen ortadan kaldırır.
+Ana ürün aranan markalı sorguların ilk 10 sonucundaki hatalar:
 
-**Filtreli sorgu gecikmesi** (46 sorgu × 20 tekrar):
+| Ayar | Araya giren aksesuar | Yanlış markalı ürün |
+|---|---:|---:|
+| Proje | %12,1 | %0,9 |
+| Eşit | %14,5 | %1,4 |
+| Sadece başlık | %23,6 | %3,5 |
+| Marka ağırlıklı | %6,4 | %0,0 |
+| Açıklama ağırlıklı | %25,5 | %13,2 |
+| Yorum ağırlıklı | %29,7 | %22,1 |
 
-| Filtre | Ort. aday ürün | Ort. ms | p95 ms |
-|---|---|---|---|
-| Filtre yok | 197.7 | 0.80 | 1.67 |
-| Kategori | 35.0 | 0.18 | 0.51 |
-| Fiyat ≤ 20.000 | 133.1 | 0.54 | 1.00 |
-| Puan ≥ 4.5 | 55.9 | 0.28 | 0.52 |
-| Kategori + Fiyat + Puan | 2.5 | **0.06** | 0.11 |
+## 5. Tahmini tıklama oranı (E5)
 
-Parametrik filtreler aday kümesini skorlamadan **önce** daralttığı için sorguyu yavaşlatmaz, tersine 13 kata kadar
-hızlandırır. Bu, IIR'deki "önce küçük kümeden kesişim" ilkesinin bir uygulamasıdır.
+Gerçek tıklama kaydı olmadığı için CTR modelle tahmin edildi. Ana ölçü konum tabanlı modeldir (PBM): P(tık) = α(derece) / sıra. α değerleri 0,05 / 0,50 / 0,95.
 
----
+![E5](figures/e5_ctr.png)
 
-## 8. E7 — Tahmini tıklama oranı (CTR)
+| Ayar | CTR@10 | Projeye göre | Farkın %95 GA'sı | CTR@1 | İlk 3'te en az bir tık |
+|---|---:|---:|---:|---:|---:|
+| Proje | 0,254 | — | — | 0,887 | 0,921 |
+| Eşit | 0,246 | −%3,0 | [−0,015; −0,002] | 0,855 | 0,894 |
+| Sadece başlık | 0,192 | −%24,4 | [−0,079; −0,046] | 0,642 | 0,696 |
+| Marka ağırlıklı | 0,246 | −%2,9 | [−0,019; +0,002] | 0,847 | 0,882 |
+| Açıklama ağırlıklı | 0,210 | −%17,3 | [−0,058; −0,030] | 0,721 | 0,766 |
+| Yorum ağırlıklı | 0,184 | −%27,6 | [−0,087; −0,054] | 0,591 | 0,692 |
 
-Gerçek tıklama logu olmadığından literatürdeki iki standart tıklama modeli kullanılmıştır:
+- CTR sıralaması NDCG sıralamasıyla aynı (Kendall τ = 1,00).
+- Sonuç, konum etkisinin gücüne bağlı değil: η 0 ile 2 arasında değiştirildiğinde proje ağırlıkları hep birinci (`results/e5_eta_duyarliligi.csv`).
+- **CTR tek başına yanıltabilir.** İkinci model (bağımlı tıklama modeli, DCM) kullanıcının aradığını bulunca durduğunu varsayar. Hiç durmayan "kusursuz" kullanıcıda sıralama aynı (τ = 1,00); "hedef odaklı" kullanıcıda τ = −0,47, "keşfeden" kullanıcıda τ = −1,00, yani sıralama tersine dönüyor. Kötü listede kullanıcı aradığını bulamayıp daha çok ürüne tıklıyor. Bu yüzden CTR, NDCG gibi bir alaka ölçüsüyle birlikte okunmalı.
 
-- **Position-Based Model (PBM):** P(tık | i) = θᵢ · α(gᵢ). θᵢ = 1/iᵑ (konum yanlılığı, η = 1),
-  α(0)=0.05, α(1)=0.30, α(2)=0.90. CTR@k = 1 − Πᵢ≤ₖ (1 − θᵢ·αᵢ)
-- **Cascade Model:** kullanıcı yukarıdan aşağı okur, tıkladığı üründen s(g) olasılıkla tatmin olup çıkar.
-  46 sorgu × 500 sanal oturum simüle edilmiştir.
+## 6. Ağırlıklar veriden öğrenilebilir mi? (E2)
 
-![E7](figures/e7_click_model.png)
+0,1 adımla toplamı 1 olan 286 ağırlığın hepsi denendi. Ayrıca IIR 6.1.2'deki en küçük kareler yöntemi uygulandı. Öğrenilen ağırlıklar 5 katlı çapraz doğrulamayla, eğitimde görülmeyen sorgularda ölçüldü.
 
-| Konfigürasyon | CTR@3 (PBM) | CTR@10 (PBM) | Beklenen tık/oturum | Tatmin oranı (simülasyon) |
-|---|---|---|---|---|
-| Hoca | 0.872 | 0.918 | 2.30 | 0.955 |
-| Eşit | 0.880 | 0.924 | 2.32 | 0.955 |
-| Sadece Başlık | **0.648** | 0.775 | 1.71 | 0.905 |
-| Açıklama Ağırlıklı | **0.927** | 0.965 | 2.26 | 0.997 |
-| Yorum Ağırlıklı | 0.864 | 0.922 | 2.15 | 0.976 |
+![E2](figures/e2_agirlik_yuzeyi.png)
 
-**η duyarlılığı** (CTR@10): η = 0.5 / 1.0 / 1.5 için Hoca 0.954 / 0.918 / 0.877, Sadece Başlık 0.878 / 0.775 / 0.693.
-Konfigürasyonların sıralaması η'dan bağımsızdır, yani sonuç konum yanlılığı varsayımına bağlı değildir.
+| Yöntem | Ağırlık kaynağı | Test NDCG@10 | Fark | Holm p |
+|---|---|---:|---:|---:|
+| Kosinüs WZS | Proje (sabit) | 0,896 | — | — |
+| Kosinüs WZS | ızgara | 0,899 | +0,003 | 0,828 |
+| Kosinüs WZS | en küçük kareler | 0,791 | −0,105 | 0,002 |
+| Kısmi WZS | Proje (sabit) | 0,901 | — | — |
+| Kısmi WZS | ızgara | 0,930 | +0,029 | 0,014 |
+| Kısmi WZS | en küçük kareler | 0,910 | +0,010 | 0,125 |
+
+- **Kosinüste öğrenmek kazandırmadı.** Proje ağırlıkları 286 nokta içinde 7. sırada ve ızgara aramayla fark anlamsız.
+- **Kısmi yöntemde kazandırdı.** Beş katın beşinde de 0,50 / 0,40 / 0,10 / 0,00 seçildi; +0,029 NDCG, p = 0,014. Proje ağırlıkları burada 19. sırada.
+- **En küçük kareler kosinüste kötü** (0,791). Yöntem skoru 0/1 etiketine yaklaştırmaya çalışır, sıralamayı düzeltmeye değil; kosinüs skorları ise 1'den çok uzaktır.
+- Yüzey geniş ve düz: marka 0,3-0,4 ve başlık 0,2-0,4 aralığında sonuç az değişiyor. Marka ağırlığı 0 olunca başarım belirgin düşüyor.
 
-**Yorum:** "En az bir tıklama" olasılığı (CTR@10) 10 sonuçta tavana yaklaştığı için ayırt edici değildir. Mobil
-ekranda görünen ilk 3 ürüne bakan CTR@3 daha bilgilidir. Bu metrikte Sadece Başlık 0.65'e düşerken diğerleri
-0.86–0.93 bandındadır. CTR, kullanıcının ilk birkaç sonuca bakması nedeniyle MRR ile yüksek korelasyonludur.
+## 7. Parametrik filtreler (E6)
 
----
+Kategori niyeti belli olan 104 sorguda kategori filtresi:
 
-## 9. E8 — Gövdeleme karşılaştırması (Hoca ağırlıkları)
+| Kategori filtresi | NDCG@10 | Yalnız model sorguları | P@10 | MRR | Uygulanan sorgu | Yanlış kategori |
+|---|---:|---:|---:|---:|---:|---:|
+| filtre yok | 0,886 | 0,664 | 0,863 | 0,933 | 0 | 0 |
+| kullanıcı seçer | 0,980 | 0,993 | 0,960 | 1,000 | 104 | 0 |
+| otomatik (eşik 0,5) | 0,905 | 0,943 | 0,887 | 0,923 | 104 | 8 |
+| otomatik (eşik 0,8) | 0,870 | 0,664 | 0,850 | 0,911 | 75 | 3 |
+| otomatik (eşik 0,95) | 0,882 | 0,664 | 0,862 | 0,924 | 69 | 1 |
+
+Kategoriyi Naive Bayes ile tahmin edip **otomatik** uygulamak güvenilir bir kazanç sağlamadı: tek bir yanlış tahmin o sorgunun bütün doğru sonuçlarını siliyor ("hızlı şarjlı telefon" → Şarj Aleti). Bu nedenle arayüz kategoriyi kendiliğinden uygulamaz, düğme olarak önerir.
+
+| Filtre | Ort. eşleşen ürün | Ort. ms | p95 ms |
+|---|---:|---:|---:|
+| filtre yok | 336 | 1,00 | 2,37 |
+| puan ≥ 4,5 | 93 | 0,74 | 1,75 |
+| fiyat ≤ 20.000 | 220 | 0,83 | 1,65 |
+| kategori | 57 | 0,26 | 0,85 |
+| kategori + fiyat + puan | 3 | 0,14 | 0,26 |
 
-| Gövdeleme | Sözlük boyutu | Kısmi WZS NDCG@10 | Kısmi WZS MAP@10 | Kosinüs WZS NDCG@10 |
-|---|---|---|---|---|
-| Yok | 526 | 0.864 | 0.798 | 0.874 |
-| Snowball (Türkçe) | 502 | 0.872 | 0.802 | 0.874 |
-| **F5 (ilk 5 harf)** | **490** | **0.876** | **0.809** | 0.873 |
+Filtre, skorlamadan önce uygulandığı için aramayı yavaşlatmıyor, hızlandırıyor.
 
-F5, en küçük sözlükle kısmi skorlayıcıda en iyi sonucu vermiştir. Snowball bazı isimlerde tutarsızdır
-("Spor Ayakkabı" → *ayakkabı*, "Koşu Ayakkabısı" → *ayakkabıs*). Ürün metinleri kısa ve çekim eki az olduğu için
-farklar küçüktür. Haber gibi uzun Türkçe metinlerde bu farkın büyümesi beklenir (Can vd., 2008).
+## 8. Sonuç bizim seçimlerimize mi bağlı? (E7)
+
+Sentetik veride en ciddi itiraz, gürültü oranlarını bizim seçmiş olmamızdır. İki kontrol yapıldı.
 
----
+**Oranları değiştirmek.** Rakip marka anan yorum oranı 0-0,6, markasız başlık oranı 0-0,7 arasında tarandı (her nokta 5 katalog):
 
-## 10. E9 — Gecikme ve indeks
+![E7](figures/e7_gurultu_taramasi.png)
 
-| | Değer |
-|---|---|
-| İndeks inşa süresi | ≈ 70 ms (1.014 ürün) |
-| Sözlük / postings / zone kaydı | 490 terim / 30.326 / 35.102 |
-| Sorgu gecikmesi (Kosinüs, 46 sorgu × 30 tekrar) | ort. 0.94 ms, medyan 0.81 ms, p95 2.05 ms (≈1.070 sorgu/sn) |
-| Boole / Kısmi | ort. 1.13 ms / 1.01 ms |
+Proje ağırlıkları on noktanın hepsinde önde. Yorumlarda hiç rakip marka olmasa bile yorum ağırlıklı ayar geride kalıyor; yani sonuç yalnızca eklediğimiz gürültüden doğmuyor.
 
-Zone bilgisi postings içine kodlandığı için (IIR 6.1, şekil 6.3) üç skorlayıcı da tek bir postings taramasıyla çalışır.
+**Rastgeleliği değiştirmek.** 20 yeni katalog:
 
----
+| Ayar | Ort. NDCG@10 | Std. sapma | En az | En çok | Birincilik |
+|---|---:|---:|---:|---:|---:|
+| Proje | 0,898 | 0,005 | 0,890 | 0,907 | 20 / 20 |
+| Eşit | 0,870 | 0,006 | 0,857 | 0,882 | 0 / 20 |
+| Sadece başlık | 0,655 | 0,005 | 0,646 | 0,662 | 0 / 20 |
+| Marka ağırlıklı | 0,875 | 0,004 | 0,863 | 0,880 | 0 / 20 |
+| Açıklama ağırlıklı | 0,734 | 0,007 | 0,721 | 0,744 | 0 / 20 |
+| Yorum ağırlıklı | 0,626 | 0,010 | 0,612 | 0,647 | 0 / 20 |
 
-## 11. E10 — Statik kalite skoru (ürün puanı)
+**Yalnızca başlık neden geride?** Olası nedenler tek tek kaldırıldı (aksesuar sorguları hariç, 5 katalog ortalaması):
 
-net_skor = (1 − λ)·WZS + λ·(puan / 5)
+| Katalog | Proje | Sadece başlık | Fark | Fark: özellik içermeyen sorgu | Fark: özellik içeren sorgu |
+|---|---:|---:|---:|---:|---:|
+| varsayılan katalog | 0,887 | 0,626 | 0,262 | 0,198 | 0,360 |
+| her başlıkta marka var | 0,898 | 0,623 | 0,275 | 0,199 | 0,394 |
+| aksesuar yok | 0,976 | 0,862 | 0,114 | 0,016 | 0,265 |
+| ikisi birden | 0,983 | 0,872 | 0,111 | 0,001 | 0,282 |
 
-| λ | NDCG@10 | P@10 | CTR@10 | İlk 10'un ort. puanı |
-|---|---|---|---|---|
-| 0.0 | 0.873 | 0.837 | 0.918 | 4.21 |
-| 0.1 | 0.868 | 0.828 | 0.913 | 4.31 |
-| 0.2 | 0.863 | 0.820 | 0.919 | 4.40 |
-| 0.3 | 0.848 | 0.802 | 0.918 | 4.49 |
-| 0.5 | 0.756 | 0.691 | 0.894 | 4.67 |
+Farkın iki kaynağı var: katalogdaki **aksesuarlar** ve **başlıkta yazmayan özellikler**. İkisi de olmayınca fark 0,001'e iniyor. Markanın başlıkta yazmaması ise tek başına etkili değil: bütün başlıklara marka eklenince fark kapanmıyor.
 
-λ ≤ 0.2 aralığında alakalılık kaybı küçüktür (−0.01 NDCG), ilk sayfadaki ortalama ürün puanı ise 4.21'den 4.40'a
-çıkar. λ = 0.5'te alakalılık belirgin şekilde bozulur. Gerçek bir sistemde λ ≈ 0.1–0.2 makul bir ödünleşimdir.
+## 9. Gerçek veriyle doğrulama: Amazon ESCI (E11)
 
----
+Sentetik sonucu sınamak için gerçek Amazon sorguları, gerçek ürünler ve insan etiketleri kullanıldı (Reddy vd., 2022): 13.956 ürün, 500 test sorgusu, 10.125 etiket. Görev, her sorgunun etiketli ürünlerini yeniden sıralamak. Veri İngilizce ve **müşteri yorumu içermiyor**; yorum alanı boş kaldı. Öğrenilmiş ağırlık (0,55 / 0,20 / 0,25 / 0,00) ayrı 200 sorguda seçildi. NDCG kazançları veri setinin resmî değerleridir (1 / 0,1 / 0,01 / 0).
 
-## 12. Sonuç
+![E11](figures/e11_esci.png)
 
-1. Zone ağırlıklandırma tek alanlı aramaya göre **anlamlı ölçüde** üstündür (NDCG +0.22, p < 0.001).
-2. Hocanın önerdiği **0.4 / 0.3 / 0.2 / 0.1** ağırlıkları 286 kombinasyon içinde ilk %9'dadır. Çapraz doğrulamada
-   veriden öğrenilen ağırlıklardan daha iyi genelleşir ve daha iyi olduğu anlamlı biçimde gösterilebilen bir alternatif yoktur.
-3. Yorum zone'u gürültülüdür. Yüksek ağırlık yanlış marka oranını 4 kat artırır.
-4. Hiçbir sabit ağırlık tüm sorgu tiplerinde en iyi değildir. Aksesuar ve model sorgularındaki hatalar
-   **parametrik kategori filtresiyle** giderilir (NDCG 0.90 → 0.97).
-5. En dengeli kurulum: **Kısmi WZS veya Kosinüs WZS + Hoca ağırlıkları + kategori filtresi + λ ≈ 0.1**.
+| Sistem | NDCG | MRR | CTR@10 | Fark (NDCG) | Holm p |
+|---|---:|---:|---:|---:|---:|
+| Rastgele | 0,7381 | 0,599 | 0,174 | −0,0823 | < 0,001 |
+| Kosinüs WZS, Proje | 0,8205 | 0,751 | 0,197 | — | — |
+| Kosinüs WZS, Eşit | 0,8195 | 0,751 | 0,197 | −0,0010 | 0,850 |
+| Kosinüs WZS, Sadece başlık | 0,8182 | 0,749 | 0,197 | −0,0023 | 0,850 |
+| Kosinüs WZS, Marka ağırlıklı | 0,8174 | 0,741 | 0,196 | −0,0031 | 0,015 |
+| Kosinüs WZS, Açıklama ağırlıklı | 0,8133 | 0,734 | 0,195 | −0,0072 | 0,582 |
+| Kosinüs WZS, Öğrenilmiş | 0,8243 | 0,759 | 0,198 | +0,0038 | 0,139 |
+| Kısmi WZS, Proje | 0,8163 | 0,751 | 0,197 | −0,0041 | 1,000 |
+| Boole WZS, Proje | 0,7976 | 0,731 | 0,189 | −0,0229 | 0,006 |
+| BM25F, Proje | 0,8291 | 0,764 | 0,199 | +0,0086 | 0,594 |
+| Düz BM25 | 0,8254 | 0,755 | 0,199 | +0,0049 | 1,000 |
+| Düz TF-IDF | 0,8175 | 0,748 | 0,196 | −0,0030 | 1,000 |
 
-## 13. Geçerlilik tehditleri
+- **Sıralama korunuyor, fark küçülüyor.** Proje ağırlıkları sabit kosinüs ayarları içinde yine birinci, ama yalnızca başlığa göre kazancı +0,0023 ve anlamsız.
+- **Olası neden:** Bölüm 8'e göre alan ağırlığının en büyük kazancı aksesuarları ayıklamak. ESCI'de sıralanan adayların yalnızca %3,5'i tamamlayıcı ürün (C); bizim katalogda aksesuar oranı %16,6. Ayıklanacak ürün az olunca kazanç da küçülüyor. Bu açıklama iki deneyle uyumlu, ama ESCI üzerinde ayrıca sınanmadı.
+- Marka ağırlığını 0,5'e çıkarmak gerçek veride küçük ama anlamlı bir kayba yol açıyor (p = 0,015).
+- **En yüksek ortalama BM25F'te** (0,8291), ancak fark düzeltmeden sonra anlamlı değil (p = 0,59). Uzun Amazon açıklamalarında BM25'in terim doygunluğu işe yarıyor olabilir; bizim kısa metinlerimizde kosinüs öndeydi.
+- Boole yöntemi burada da anlamlı biçimde kötü.
 
-- Katalog ve alakalılık etiketleri sentetiktir. Gürültü türleri gerçek pazaryerlerinden esinlenmiş olsa da oranlar
-  bizim seçimimizdir. Bulgular gerçek kullanıcı verisiyle doğrulanmalıdır.
-- CTR, gerçek tıklama logu değil, tıklama modellerinden elde edilen bir **tahmindir**. Model parametreleri (θ, α, s)
-  varsayımdır. η duyarlılık analizi sıralamanın değişmediğini gösterse de mutlak değerler yorumlanmamalıdır.
-- 46 sorgu küçük bir test kümesidir. İstatistiksel testler bu nedenle ölçülü yorumlanmıştır.
+## 10. Ön işleme (E8)
+
+| Gövdeleme | Sözlük | NDCG@10 | katlamasız | Türkçe karaktersiz sorgu | katlamasız |
+|---|---:|---:|---:|---:|---:|
+| yok | 684 | 0,877 | 0,873 | 0,877 | 0,772 |
+| F4 (ilk 4 harf) | 570 | 0,882 | 0,879 | 0,882 | 0,806 |
+| F5 (ilk 5 harf) | 618 | 0,896 | 0,892 | 0,896 | 0,817 |
+| F6 (ilk 6 harf) | 649 | 0,890 | 0,886 | 0,890 | 0,814 |
+| F7 (ilk 7 harf) | 666 | 0,893 | 0,889 | 0,893 | 0,806 |
+| Snowball | 637 | 0,895 | 0,891 | 0,871 | 0,768 |
+
+- **Harf katlama** (ı→i, ş→s ...) kullanıcının "kulaklik" yazdığı durumda F5 ile NDCG@10'u 0,817 yerine 0,896 yapıyor. "Inspiron" gibi İngilizce adların Türkçe küçük harf kuralıyla bozulmasını da önlüyor.
+- **F5** hem en yüksek değeri veriyor hem de Türkçe için literatürde önerilen basit yöntem (Can vd., 2008). Farklar küçük. Zayıf yanı: "kablosuz" ile "kablolu" aynı gövdeye ("kablo") iniyor.
+
+**Sorgu normu.** Kosinüste sorgu vektörünün normuna bütün terimler girmeli. Her alan kendi idf'ini kullanır ve alanda geçmeyen terimler normdan düşerse, marka alanı "samsung telefon kılıfı" için tek terimle tam puan alıyor ve aksesuar sorgularının NDCG@10'u 0,99'dan 0,58'e düşüyor.
+
+## 11. Hız ve ölçek (E9)
+
+| Yöntem | Ort. ms | p95 ms |
+|---|---:|---:|
+| Kosinüs WZS | 1,53 | 3,63 |
+| Kısmi WZS | 1,60 | 3,86 |
+| Boole WZS | 0,91 | 2,24 |
+| BM25F | 0,75 | 1,82 |
+| Düz BM25 | 0,49 | 1,18 |
+| Düz TF-IDF | 0,41 | 0,95 |
+
+![E9](figures/e9_olcekleme.png)
+
+Süreler katalogla kabaca doğrusal artıyor: 43.872 üründe indeksleme 5,9 sn, ortalama sorgu 52 ms. Süreler saf Python ve tek çekirdek içindir, bilgisayara göre değişir.
+
+## 12. Ürün puanının etkisi (E10)
+
+net skor = (1 − λ)·WZS + λ·kalite. Kalite, yorum sayısına göre düzeltilmiş puandır; tek yorumla 5,0 alan ürün öne geçemez.
+
+| λ | NDCG@10 | P@10 | İlk 10'un ortalama kalitesi (5 üzerinden) |
+|---:|---:|---:|---:|
+| 0,00 | 0,896 | 0,875 | 4,20 |
+| 0,05 | 0,895 | 0,875 | 4,24 |
+| 0,10 | 0,895 | 0,875 | 4,27 |
+| 0,20 | 0,891 | 0,874 | 4,33 |
+| 0,30 | 0,882 | 0,859 | 4,39 |
+| 0,50 | 0,825 | 0,775 | 4,53 |
+
+λ = 0,2'ye kadar alaka kaybı küçük (−0,005), listedeki ürünlerin puanı yükseliyor. λ = 0,5'te alaka belirgin bozuluyor.
+
+## 13. Sınırlılıklar
+
+- Katalog ve sorgular sentetik. Sorguları da kataloğu da biz yazdık; mutlak değerler gerçek bir sitedeki başarımı göstermez.
+- CTR bir tahmindir. Karşılaştırmalar anlamlı, "%25 CTR" gibi mutlak değerler değildir.
+- ESCI'de yorum alanı olmadığı için yorum ağırlığı gerçek veriyle sınanamadı. Veri İngilizcedir.
+- ESCI'de yalnızca etiketli ürünler yeniden sıralandı; bütün katalogda arama ölçülmedi.
