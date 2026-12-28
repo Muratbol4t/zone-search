@@ -4,5 +4,5 @@ numpy>=1.24              # deneyler
 scipy>=1.10              # istatistik testleri, ağırlık öğrenme
 matplotlib>=3.7          # grafikler
 pandas>=2.0              # web arayüzü tabloları
-streamlit>=1.50          # web arayüzü
+streamlit>=1.56          # web arayüzü
 pytest>=7.4              # testler
