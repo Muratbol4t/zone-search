@@ -1,126 +1,164 @@
 """
-Arama motoru: zone indeks + parametrik indeks + Weighted Zone Score sıralayıcı.
+Arama motoru: sorgu ayrıştırma, parametrik filtre, zone skorlama ve ilk k seçimi.
 
-Sorgu işleme hattı:
-  1. Sorgu ön işlenir (indekslemedeki hattın aynısı).
-  2. Parametrik filtrelerden izin verilen belge kümesi çıkarılır (fiyat, kategori, puan).
-  3. Aday belgeler = (sorgu terimlerinden birini içeren belgeler) ∩ (filtre kümesi).
-  4. Her aday için zone skorları s_i hesaplanır, score = Σ g_i·s_i.
-  5. İsteğe bağlı statik kalite skoru (ürün puanı) eklenir:
-         net_score = (1-λ)·WZS + λ·(rating/5)       (IIR 7.1.4, g(d) kalite skoru)
-  6. Skora göre azalan, eşitlikte puana göre sıralanır; ilk k sonuç döndürülür.
+    sorgu ─► parse_query ─► metin ─► Preprocessor ─► terimler ─┐
+                  └► filtreler ─► ParametricIndex.select ─► izinli dokümanlar
+                                                               ▼
+                                        Ranker.score ─► (kalite) ─► heap ile ilk k
 """
 from __future__ import annotations
 
 import heapq
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, FrozenSet, List, Optional, Sequence
 
-from .catalog import Product, load_catalog
+from .catalog import ZONES, Product, load_catalog
+from .index import ZoneIndex, log_tf
+from .intent import CategoryClassifier
 from .parametric import Filters, ParametricIndex
 from .preprocessing import Preprocessor
-from .scoring import DEFAULT_WEIGHTS, SCORERS, ZoneWeights, weighted_zone_score
-from .zone_index import ZoneIndex
+from .query_parser import parse_query
+from .scoring import DEFAULT_WEIGHTS, RANKERS, CosineZoneScorer, Ranker, ZoneScorer, ZoneWeights
+
+_PRIOR_REVIEWS = 50   # Bayes ortalamasında "sanal" yorum sayısı
 
 
-@dataclass
+@dataclass(frozen=True)
 class SearchResult:
+    """Tek bir sonuç. zone_scores (s_z) ve contributions (g_z · s_z) yalnızca zone skorlayıcılarda doludur."""
+
     rank: int
     product: Product
     score: float
-    zone_scores: Dict[str, float]
+    zone_scores: Dict[str, float] = field(default_factory=dict)
     contributions: Dict[str, float] = field(default_factory=dict)
 
 
-@dataclass
+@dataclass(frozen=True)
 class SearchResponse:
     query: str
     terms: List[str]
+    filters: Filters
     results: List[SearchResult]
-    total_matches: int
+    matched_ids: FrozenSet[int]
     elapsed_ms: float
+    predicted_category: Optional[str] = None
+
+    @property
+    def total(self) -> int:
+        return len(self.matched_ids)
 
 
 class ZoneSearchEngine:
-    def __init__(self, products: List[Product], preprocessor: Optional[Preprocessor] = None):
-        t0 = time.perf_counter()
-        self.pre = preprocessor or Preprocessor()
+    """Kataloğu indeksler ve ağırlıklı zone araması yapar."""
+
+    def __init__(self, products: Sequence[Product], preprocessor: Optional[Preprocessor] = None,
+                 index: Optional[ZoneIndex] = None):
+        if not products:
+            raise ValueError("Boş katalog indekslenemez.")
+        start = time.perf_counter()
         self.products: Dict[int, Product] = {p.product_id: p for p in products}
-        self.zone_index = ZoneIndex(self.pre).build(products)
-        self.param_index = ParametricIndex().build(products)
-        self._scorers = {name: cls(self.zone_index) for name, cls in SCORERS.items()}
-        self.build_ms = (time.perf_counter() - t0) * 1000
+        self.index = index or ZoneIndex.build(products, preprocessor)
+        if self.index.zone_len.keys() != self.products.keys():
+            raise ValueError("İndeks dosyası bu katalogla uyuşmuyor; yeniden oluşturun.")
+        self.preprocessor = self.index.preprocessor
+        self.parametric = ParametricIndex(products)
+        self.classifier = CategoryClassifier(products, self.preprocessor)
+        self.rankers: Dict[str, Ranker] = {name: cls(self.index) for name, cls in RANKERS.items()}
+        self.quality = self._bayesian_ratings()
+        self.build_ms = (time.perf_counter() - start) * 1000
 
     @classmethod
-    def from_file(cls, path: str | Path, **kw) -> "ZoneSearchEngine":
-        return cls(load_catalog(path), **kw)
+    def from_file(cls, path: str | Path, **kwargs) -> "ZoneSearchEngine":
+        return cls(load_catalog(path), **kwargs)
 
-    @property
-    def scorer_names(self) -> List[str]:
-        return list(self._scorers)
+    def _bayesian_ratings(self) -> Dict[int, float]:
+        """Statik kalite skoru, [0, 1]. Az yorumlu ürünün puanı katalog ortalamasına çekilir:
 
-    def search(
-        self,
-        query: str,
-        weights: ZoneWeights = DEFAULT_WEIGHTS,
-        filters: Optional[Filters] = None,
-        k: int = 10,
-        scorer: str = "cosine",
-        quality_weight: float = 0.0,
-    ) -> SearchResponse:
-        if scorer not in self._scorers:
-            raise ValueError(f"Bilinmeyen skorlayıcı: {scorer}. Seçenekler: {self.scorer_names}")
-        if not 0.0 <= quality_weight <= 1.0:
-            raise ValueError("quality_weight 0 ile 1 arasında olmalıdır.")
-        t0 = time.perf_counter()
-        terms = self.pre(query)
-        allowed = self.param_index.allowed(filters)
+            q(d) = (n·puan + m·ortalama) / (n + m) / 5
+        """
+        mean = sum(p.rating for p in self.products.values()) / len(self.products)
+        return {d: (p.review_count * p.rating + _PRIOR_REVIEWS * mean) / (p.review_count + _PRIOR_REVIEWS) / 5
+                for d, p in self.products.items()}
 
+    def _ranker(self, name: str) -> Ranker:
+        try:
+            return self.rankers[name]
+        except KeyError:
+            raise ValueError(f"Bilinmeyen sıralayıcı: {name!r}. Seçenekler: {', '.join(self.rankers)}") from None
+
+    # ------------------------------------------------------------- arama
+    def search(self, query: str, weights: ZoneWeights = DEFAULT_WEIGHTS, filters: Optional[Filters] = None,
+               k: int = 10, ranker: str = "cosine", quality_weight: float = 0.0,
+               auto_category: bool = False) -> SearchResponse:
+        """Sorguyu çalıştırır.
+
+        quality_weight (λ): net = (1 - λ)·skor + λ·q(d)   (IIR 7.1.4)
+        auto_category: kategori filtresi seçilmemişse ve sınıflandırıcı eminse kategoriyi uygular.
+        """
+        scorer = self._ranker(ranker)
+        if k < 1:
+            raise ValueError("k en az 1 olmalıdır.")
+        if not 0 <= quality_weight <= 1:
+            raise ValueError("quality_weight 0-1 arasında olmalıdır.")
+
+        start = time.perf_counter()
+        parsed = parse_query(query)
+        filters = (filters or Filters()).merge(parsed.filters)
+        terms = self.preprocessor(parsed.text)
+        category = None
+        if auto_category and not filters.categories:
+            category = self.classifier.predict(terms)
+            if category:
+                filters = replace(filters, categories=(category,))
+
+        allowed = self.parametric.select(filters)
         if terms:
-            cands = self.zone_index.candidates(terms)
-            if allowed is not None:
-                cands &= allowed
-        else:
-            # Boş metin sorgusu: yalnızca parametrik arama (filtrelere uyan ürünler, puana göre)
-            cands = set(allowed) if allowed is not None else set()
+            scores = scorer.score(terms, weights, allowed)
+            if quality_weight:
+                scores = {d: (1 - quality_weight) * s + quality_weight * self.quality[d]
+                          for d, s in scores.items()}
+        else:   # metin yoksa saf parametrik arama: kaliteye göre sırala
+            scores = {d: self.quality[d] for d in allowed or ()}
 
-        g = weights.normalized()
-        scored = []
-        if terms:
-            zs_all = self._scorers[scorer].zone_scores(terms, cands)
-            for d, zs in zs_all.items():
-                wzs = weighted_zone_score(zs, g)
-                if wzs <= 0:
-                    continue
-                prod = self.products[d]
-                final = (1 - quality_weight) * wzs + quality_weight * (prod.rating / 5.0)
-                scored.append((final, prod.rating, -d, d, zs))
-        else:
-            for d in cands:
-                prod = self.products[d]
-                scored.append((prod.rating / 5.0, prod.rating, -d, d, {}))
+        top = heapq.nsmallest(k, scores, key=lambda d: self._sort_key(d, scores[d]))
+        details = self._details(scorer, terms, weights, set(top))
+        results = [SearchResult(i, self.products[d], scores[d], *details.get(d, ({}, {})))
+                   for i, d in enumerate(top, 1)]
+        return SearchResponse(query, terms, filters, results, frozenset(scores),
+                              (time.perf_counter() - start) * 1000, category)
 
-        top = heapq.nlargest(k, scored)
-        gd = g.as_dict()
-        results = [
-            SearchResult(
-                rank=i + 1,
-                product=self.products[d],
-                score=round(s, 6),
-                zone_scores={z: round(v, 4) for z, v in zs.items()},
-                contributions={z: round(gd[z] * v, 4) for z, v in zs.items()},
-            )
-            for i, (s, _, _, d, zs) in enumerate(top)
-        ]
-        return SearchResponse(
-            query=query,
-            terms=terms,
-            results=results,
-            total_matches=len(scored),
-            elapsed_ms=(time.perf_counter() - t0) * 1000,
-        )
+    def _sort_key(self, doc: int, score: float):
+        """Skora göre azalan; eşitlikte kalite skoru, sonra küçük doküman numarası."""
+        return -round(score, 10), -self.quality[doc], doc
 
-    def ranked_ids(self, query: str, **kw) -> List[int]:
-        return [r.product.product_id for r in self.search(query, **kw).results]
+    @staticmethod
+    def _details(scorer: Ranker, terms, weights, docs):
+        """İlk k sonucun zone skorları ve katkıları."""
+        if not terms or not isinstance(scorer, ZoneScorer):
+            return {}
+        g = weights.normalized().as_tuple()
+        return {d: (dict(zip(ZONES, s)), {z: gz * sz for z, gz, sz in zip(ZONES, g, s)})
+                for d, s in scorer.zone_scores(terms, docs).items()}
+
+    def ranked_ids(self, query: str, **kwargs) -> List[int]:
+        """Yalnızca doküman numaraları (değerlendirme için)."""
+        return [r.product.product_id for r in self.search(query, **kwargs).results]
+
+    # -------------------------------------------------------- açıklanabilirlik
+    def explain(self, query: str, product_id: int, weights: ZoneWeights = DEFAULT_WEIGHTS) -> List[dict]:
+        """Kosinüs WZS hesabının dökümü: her (zone, terim) çifti için bir satır."""
+        scorer: CosineZoneScorer = self.rankers["cosine"]
+        terms = self.preprocessor(parse_query(query).text)
+        vectors, g = scorer.query_vectors(terms), weights.normalized().as_tuple()
+        rows = []
+        for term in dict.fromkeys(terms):
+            tf = dict(self.index.get(term)).get(product_id)
+            for z, zone in enumerate(ZONES):
+                if tf and tf[z]:
+                    q, d = vectors[z][term], log_tf(tf[z]) / self.index.zone_norm[product_id][z]
+                    rows.append({"zone": zone, "terim": term, "tf": tf[z], "idf": self.index.idf(term),
+                                 "q": q, "d": d, "g": g[z], "katkı": g[z] * q * d})
+        return rows
