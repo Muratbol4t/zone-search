@@ -1,96 +1,110 @@
 """
-Metin ön işleme hattı (Türkçe odaklı).
+Metin ön işleme hattı.
 
-Adımlar:
-  1. Türkçe'ye uygun büyük/küçük harf dönüşümü (case folding):
-       'I' -> 'ı', 'İ' -> 'i'  (Python'un str.lower() fonksiyonu 'I' harfini 'i' yapar, Türkçe için yanlıştır)
-  2. Kesme işareti (apostrof) kuralı:
-       "iPhone'a"  -> "iphone"   (kısa ek atılır)
-       "De'Longhi" -> "delonghi" (uzun parça ek değildir, birleştirilir)
-  3. Tokenization: harf ve rakam dizileri ([a-zçğıöşü0-9]+)
-  4. Durak kelime (stop word) temizliği
-  5. Gövdeleme (stemming), üç seçenek:
-       "f5"       : İlk 5 karakteri alma (fixed prefix truncation). Can vd. (2008) Türkçe bilgi
-                    erişiminde F5'in morfolojik çözümleyicilere yakın sonuç verdiğini göstermiştir.
-       "snowball" : Snowball Turkish stemmer (kural tabanlı ek atma)
-       "none"     : Gövdeleme yok
+Sıra önemlidir; indeksleme, sorgu ve vurgulama aynı nesneyi kullanır:
+
+  1. Küçük harfe çevirme. Türkçede 'I' -> 'ı' ve 'İ' -> 'i' olur (str.lower() bunu yanlış yapar).
+  2. Kesme işareti: "iPhone'a" -> iphone (kısa ek atılır), "De'Longhi" -> delonghi (birleştirilir).
+  3. Tokenization: harf/rakam dizileri.
+  4. Durak kelime temizliği. Harf katlamadan ÖNCE yapılır; yoksa "şu" (durak kelime) ile
+     "su" ("su geçirmez") aynı kelimeye dönüşür.
+  5. Gövdeleme: ilk n harf (Fn), Snowball veya yok.
+  6. Harf katlama (IIR 2.2.3, eşdeğerlik sınıfları): ç->c, ğ->g, ı->i, ö->o, ş->s, ü->u.
+     İki sorunu birden çözer:
+       - "kulaklik" yazan kullanıcı "kulaklık" ürünlerini bulur.
+       - Türkçe kural İngilizce ürün adlarını bozar ("Inspiron" -> "ınspiron"); katlama
+         sonrasında hem ürün hem sorgu "inspiron" olur.
 """
 from __future__ import annotations
 
 import re
-from functools import lru_cache
-from typing import List
+from typing import Dict, List
 
-try:
-    import snowballstemmer
-    _STEMMER = snowballstemmer.stemmer("turkish")
-except ImportError:  # pragma: no cover - bağımlılık yoksa sistem yine çalışır
-    _STEMMER = None
+import snowballstemmer
 
-TURKISH_STOPWORDS = frozenset("""
-acaba ama ancak artık aslında az bana bazen bazı belki ben beni benim bile bir birkaç birçok
-biri birisi bize bizi bizim bu buna bunda bundan bunlar bunları bunların bunu bunun burada
-çok çünkü da daha dahi de defa diye en gibi göre hem hep hepsi her hiç için ile ilgili ise
-işte kadar ki kim kimi mı mi mu mü nasıl ne neden nerede niye o olan olarak oldu olduğu
-olsa on ona ondan onlar onları onu onun orada öyle sadece sanki şey şu şunu tüm ve veya ya
-yani zaten önce sonra ayrıca ile için tarafından üzere
-""".split())
+STOPWORDS = {
+    "tr": frozenset("""
+        acaba ama ancak artık aslında az bana bazen bazı belki ben beni benim bile bir birkaç birçok
+        biri birisi bize bizi bizim bu buna bunda bundan bunlar bunları bunların bunu bunun burada
+        çok çünkü da daha dahi de defa diye en gibi göre hem hep hepsi her hiç için ile ilgili ise
+        işte kadar ki kim kimi mı mi mu mü nasıl ne neden nerede niye o olan olarak oldu olduğu
+        olsa on ona ondan onlar onları onu onun orada öyle sadece sanki şey şu şunu tüm ve veya ya
+        yani zaten önce sonra ayrıca tarafından üzere
+    """.split()),
+    "en": frozenset("""
+        a an and are as at be but by for from has have he her his i if in into is it its my no not of
+        on or our she so such that the their then there these they this to was we were will with you your
+    """.split()),
+}
 
-_TOKEN_RE = re.compile(r"[a-zçğıöşü0-9]+")
-_APOSTROPHE_RE = re.compile(r"([a-zçğıöşü0-9]+)['’]([a-zçğıöşü]+)")
+_FOLD = str.maketrans("çğıöşüâîû", "cgiosuaiu")
+_TOKEN = re.compile(r"[^\W_]+", re.UNICODE)
+_APOSTROPHE = re.compile(r"([^\W_]+)['’]([^\W\d_]+)", re.UNICODE)
+_SNOWBALL_LANG = {"tr": "turkish", "en": "english"}
+_MAX_SUFFIX = 4  # 'a, 'nin, 'dan, 'ları: Türkçe çekim ekleri en fazla 4 harf
 
 
 def turkish_lower(text: str) -> str:
-    """Türkçe kurallarına uygun küçük harfe dönüştürme."""
+    """Türkçe kurallarına uygun küçük harf: I -> ı, İ -> i."""
     return text.replace("I", "ı").replace("İ", "i").lower()
 
 
-def _apostrophe_fix(match: re.Match) -> str:
-    stem, tail = match.group(1), match.group(2)
-    # Türkçe çekim ekleri kısadır ('a, 'nin, 'dan, 'ları ...): ek ise at, değilse birleştir
-    return stem if len(tail) <= 4 else stem + tail
+def fold(text: str) -> str:
+    """Türkçe karakterleri ASCII karşılıklarına indirger."""
+    return text.translate(_FOLD)
+
+
+def _join_apostrophe(match: re.Match) -> str:
+    stem, tail = match.groups()
+    return stem if len(tail) <= _MAX_SUFFIX else stem + tail
 
 
 class Preprocessor:
-    """Sorgu ve dokümanlar için ortak ön işleme hattı.
+    """Metni indeks terimlerine çeviren, durumsuz ve çağrılabilir hat.
 
-    Aynı hattın hem indekslemede hem de sorgu işlemede kullanılması zorunludur;
-    aksi halde 'telefonlar' (doküman) ile 'telefon' (sorgu) eşleşmez.
+    stemmer : "f4".."f7" (ilk n harf), "snowball" veya "none"
+    language: "tr" veya "en" (ESCI deneyi İngilizce veri kullanır)
     """
 
-    STEMMERS = ("f5", "snowball", "none")
+    STEMMERS = ("f4", "f5", "f6", "f7", "snowball", "none")
 
-    def __init__(self, stemmer: str = "f5", remove_stopwords: bool = True, prefix_len: int = 5):
+    def __init__(self, stemmer: str = "f5", ascii_fold: bool = True, language: str = "tr"):
         if stemmer not in self.STEMMERS:
-            raise ValueError(f"stemmer şunlardan biri olmalı: {self.STEMMERS}")
-        if stemmer == "snowball" and _STEMMER is None:
-            raise ImportError("snowball için: pip install snowballstemmer")
+            raise ValueError(f"stemmer şunlardan biri olmalı: {', '.join(self.STEMMERS)}")
+        if language not in STOPWORDS:
+            raise ValueError(f"language şunlardan biri olmalı: {', '.join(STOPWORDS)}")
         self.stemmer = stemmer
-        self.prefix_len = prefix_len
-        self.remove_stopwords = remove_stopwords
+        self.ascii_fold = ascii_fold
+        self.language = language
+        self._stopwords = STOPWORDS[language]
+        self._prefix = int(stemmer[1:]) if stemmer[0] == "f" else None
+        self._snowball = (snowballstemmer.stemmer(_SNOWBALL_LANG[language])
+                          if stemmer == "snowball" else None)
+        self._cache: Dict[str, str] = {}
+
+    @property
+    def config(self) -> Dict[str, object]:
+        """İndeks dosyasına yazılan ayarlar: aynı hat yeniden kurulabilsin."""
+        return {"stemmer": self.stemmer, "ascii_fold": self.ascii_fold, "language": self.language}
 
     def tokenize(self, text: str) -> List[str]:
-        text = turkish_lower(text or "")
-        text = _APOSTROPHE_RE.sub(_apostrophe_fix, text)
-        return _TOKEN_RE.findall(text)
+        text = turkish_lower(text or "") if self.language == "tr" else (text or "").lower()
+        return _TOKEN.findall(_APOSTROPHE.sub(_join_apostrophe, text))
 
-    @staticmethod
-    @lru_cache(maxsize=200_000)
-    def _snowball(token: str) -> str:
-        return _STEMMER.stemWord(token)
+    def normalize(self, token: str) -> str:
+        """Tek bir token'ı gövdeler ve katlar (sonuç önbelleğe alınır)."""
+        term = self._cache.get(token)
+        if term is None:
+            term = self._cache[token] = self._normalize(token)
+        return term
 
-    def stem(self, token: str) -> str:
-        if self.stemmer == "f5":
-            # Rakam içeren tokenlar (a55, 128, 15) model/özellik kodudur, kırpılmaz
-            return token if any(c.isdigit() for c in token) else token[: self.prefix_len]
-        if self.stemmer == "snowball":
-            return self._snowball(token)
-        return token
+    def _normalize(self, token: str) -> str:
+        has_digit = any(c.isdigit() for c in token)  # "a55", "1000xm5" model kodudur, kırpılmaz
+        if self._prefix and not has_digit:
+            token = token[: self._prefix]
+        elif self._snowball and not has_digit:
+            token = self._snowball.stemWord(token)
+        return fold(token) if self.ascii_fold else token
 
     def __call__(self, text: str) -> List[str]:
-        tokens = self.tokenize(text)
-        if self.remove_stopwords:
-            tokens = [t for t in tokens if t not in TURKISH_STOPWORDS]
-        if self.stemmer != "none":
-            tokens = [self.stem(t) for t in tokens]
-        return tokens
+        return [self.normalize(t) for t in self.tokenize(text) if t not in self._stopwords]
