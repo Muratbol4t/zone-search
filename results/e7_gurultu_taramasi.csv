@@ -1,0 +1,61 @@
+parametre,oran,ayar,NDCG@10,std
+rival_review,0.0,Proje,0.900822,0.004167
+rival_review,0.0,Eşit,0.844187,0.004467
+rival_review,0.0,Sadece başlık,0.662053,0.008532
+rival_review,0.0,Marka ağırlıklı,0.875495,0.004374
+rival_review,0.0,Açıklama ağırlıklı,0.743729,0.005475
+rival_review,0.0,Yorum ağırlıklı,0.655768,0.004212
+rival_review,0.15,Proje,0.898789,0.005678
+rival_review,0.15,Eşit,0.859874,0.008649
+rival_review,0.15,Sadece başlık,0.659154,0.00744
+rival_review,0.15,Marka ağırlıklı,0.876129,0.004126
+rival_review,0.15,Açıklama ağırlıklı,0.742976,0.006472
+rival_review,0.15,Yorum ağırlıklı,0.632846,0.006519
+rival_review,0.3,Proje,0.898732,0.004716
+rival_review,0.3,Eşit,0.874081,0.00313
+rival_review,0.3,Sadece başlık,0.662859,0.004538
+rival_review,0.3,Marka ağırlıklı,0.875691,0.003112
+rival_review,0.3,Açıklama ağırlıklı,0.735777,0.006526
+rival_review,0.3,Yorum ağırlıklı,0.629528,0.00384
+rival_review,0.45,Proje,0.895607,0.002612
+rival_review,0.45,Eşit,0.876026,0.003948
+rival_review,0.45,Sadece başlık,0.658468,0.008366
+rival_review,0.45,Marka ağırlıklı,0.873043,0.003269
+rival_review,0.45,Açıklama ağırlıklı,0.733576,0.008611
+rival_review,0.45,Yorum ağırlıklı,0.630293,0.004468
+rival_review,0.6,Proje,0.890581,0.002718
+rival_review,0.6,Eşit,0.874206,0.006688
+rival_review,0.6,Sadece başlık,0.65664,0.00806
+rival_review,0.6,Marka ağırlıklı,0.877919,0.005875
+rival_review,0.6,Açıklama ağırlıklı,0.727287,0.004073
+rival_review,0.6,Yorum ağırlıklı,0.621626,0.007839
+brandless_title,0.0,Proje,0.908672,0.005471
+brandless_title,0.0,Eşit,0.881763,0.003814
+brandless_title,0.0,Sadece başlık,0.660575,0.004056
+brandless_title,0.0,Marka ağırlıklı,0.879796,0.002924
+brandless_title,0.0,Açıklama ağırlıklı,0.745647,0.004609
+brandless_title,0.0,Yorum ağırlıklı,0.651067,0.004113
+brandless_title,0.2,Proje,0.902067,0.005145
+brandless_title,0.2,Eşit,0.876253,0.003582
+brandless_title,0.2,Sadece başlık,0.659413,0.004522
+brandless_title,0.2,Marka ağırlıklı,0.876847,0.002477
+brandless_title,0.2,Açıklama ağırlıklı,0.740013,0.005471
+brandless_title,0.2,Yorum ağırlıklı,0.639042,0.004199
+brandless_title,0.35,Proje,0.898732,0.004716
+brandless_title,0.35,Eşit,0.874081,0.00313
+brandless_title,0.35,Sadece başlık,0.662859,0.004538
+brandless_title,0.35,Marka ağırlıklı,0.875691,0.003112
+brandless_title,0.35,Açıklama ağırlıklı,0.735777,0.006526
+brandless_title,0.35,Yorum ağırlıklı,0.629528,0.00384
+brandless_title,0.5,Proje,0.895231,0.005067
+brandless_title,0.5,Eşit,0.868134,0.004619
+brandless_title,0.5,Sadece başlık,0.660515,0.003631
+brandless_title,0.5,Marka ağırlıklı,0.8753,0.005184
+brandless_title,0.5,Açıklama ağırlıklı,0.727658,0.006822
+brandless_title,0.5,Yorum ağırlıklı,0.618209,0.003708
+brandless_title,0.7,Proje,0.888485,0.003927
+brandless_title,0.7,Eşit,0.858978,0.004393
+brandless_title,0.7,Sadece başlık,0.64372,0.008293
+brandless_title,0.7,Marka ağırlıklı,0.876456,0.005328
+brandless_title,0.7,Açıklama ağırlıklı,0.717004,0.007766
+brandless_title,0.7,Yorum ağırlıklı,0.597053,0.00415

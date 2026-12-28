@@ -1,0 +1,13 @@
+katalog,sorgu grubu,Proje,Sadece başlık,fark
+varsayılan katalog,bütün sorgular,0.887118,0.62559,0.261529
+varsayılan katalog,özellik içermeyen,0.887304,0.689156,0.198148
+varsayılan katalog,özellik içeren,0.88683,0.527061,0.359769
+her başlıkta marka var,bütün sorgular,0.898227,0.623037,0.27519
+her başlıkta marka var,özellik içermeyen,0.896116,0.697519,0.198597
+her başlıkta marka var,özellik içeren,0.901499,0.50759,0.39391
+aksesuar yok,bütün sorgular,0.975822,0.861861,0.113961
+aksesuar yok,özellik içermeyen,0.993781,0.977498,0.016282
+aksesuar yok,özellik içeren,0.947986,0.682624,0.265362
+ikisi birden,bütün sorgular,0.982666,0.871564,0.111102
+ikisi birden,özellik içermeyen,0.994666,0.993952,0.000714
+ikisi birden,özellik içeren,0.964065,0.681862,0.282203

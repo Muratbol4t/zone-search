@@ -1,0 +1,8 @@
+tıklama ölçüsü,Kendall τ (NDCG sırasıyla)
+CTR@1,0.866667
+CTR@10,1.0
+CTR kusursuz,1.0
+CTR hedef odaklı,-0.466667
+CTR keşfeden,-1.0
+Oturum@3,0.866667
+ERR,0.866667

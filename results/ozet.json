@@ -1,0 +1,49 @@
+{
+  "python": "3.13.18",
+  "katalog": {
+    "ürün": 1828,
+    "sözlük": 618,
+    "gönderim": 58636,
+    "zone_kaydı": 74440,
+    "zone_sözlüğü": {
+      "title": 289,
+      "brand": 37,
+      "description": 474,
+      "reviews": 249
+    },
+    "zone_ort_uzunluk": {
+      "title": 8.32,
+      "brand": 1.02,
+      "description": 20.34,
+      "reviews": 12.81
+    }
+  },
+  "sorgu": 114,
+  "ağırlık_öğrenme": {
+    "cosine": {
+      "best_weights": "0.30 / 0.40 / 0.30 / 0.00",
+      "best_ndcg": 0.9089983709999916,
+      "project_ndcg": 0.895915016177331,
+      "grid_size": 286,
+      "project_rank": 7,
+      "worst_ndcg": 0.2640272961480269
+    },
+    "fractional": {
+      "best_weights": "0.50 / 0.40 / 0.10 / 0.00",
+      "best_ndcg": 0.9295837074253088,
+      "project_ndcg": 0.9005924784425035,
+      "grid_size": 286,
+      "project_rank": 19,
+      "worst_ndcg": 0.2816457231311018
+    }
+  },
+  "esci": {
+    "learned": "0.55 / 0.20 / 0.25 / 0.00",
+    "products": 13956,
+    "dev_queries": 200,
+    "test_queries": 500,
+    "branded_queries": 91,
+    "judgements": 10125,
+    "vocabulary": 43013
+  }
+}

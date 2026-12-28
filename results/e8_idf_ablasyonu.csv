@@ -1,0 +1,5 @@
+idf,ayar,NDCG@10,aksesuar NDCG@10
+ortak idf (varsayılan),Proje,0.895915,0.993886
+ortak idf (varsayılan),Eşit,0.872466,1.0
+zone başına idf,Proje,0.863485,0.583333
+zone başına idf,Eşit,0.880372,0.689333

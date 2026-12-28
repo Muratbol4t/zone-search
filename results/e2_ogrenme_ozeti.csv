@@ -1,0 +1,7 @@
+yöntem,ağırlık kaynağı,test NDCG@10,fark,GA alt,GA üst,Wilcoxon p,Holm p
+Kosinüs WZS,Proje (sabit),0.895915,0.0,0.0,0.0,1.0,1.0
+Kosinüs WZS,ızgara,0.898921,0.003006,-0.015536,0.021574,0.827741,0.827741
+Kosinüs WZS,en küçük kareler,0.79094,-0.104975,-0.159971,-0.053341,0.000589,0.002355
+Kısmi WZS,Proje (sabit),0.900592,0.0,0.0,0.0,1.0,1.0
+Kısmi WZS,ızgara,0.929584,0.028991,0.009905,0.050654,0.004615,0.013846
+Kısmi WZS,en küçük kareler,0.910145,0.009552,-0.029517,0.045131,0.062643,0.125286

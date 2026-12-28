@@ -1,6 +1,0 @@
-karşılaştırma,ortalama_fark,kazanan_sorgu,kaybeden_sorgu,t_p,wilcoxon_p,anlamlı(p<0.05)
-Eşit (0.25×4) − Hoca,0.0063,7,7,0.3625,0.5016,Hayır
-Sadece Başlık − Hoca,-0.2212,6,27,0.0013,0.0003,Evet
-Marka Ağırlıklı − Hoca,-0.002,4,4,0.3814,0.7109,Hayır
-Açıklama Ağırlıklı − Hoca,-0.0451,13,21,0.2881,0.0249,Evet
-Yorum Ağırlıklı − Hoca,-0.0701,8,26,0.0008,0.0002,Evet

@@ -1,7 +1,0 @@
-gövdeleme,skorlayıcı,sözlük_boyutu,NDCG@10,MAP@10,P@10,MRR
-f5,fractional,490,0.8763,0.809,0.8152,0.9554
-f5,cosine,490,0.8725,0.8262,0.837,0.8998
-snowball,fractional,502,0.8721,0.8023,0.8043,0.9663
-snowball,cosine,502,0.874,0.8301,0.8391,0.8998
-none,fractional,526,0.8639,0.7979,0.7935,0.9609
-none,cosine,526,0.8741,0.8325,0.8413,0.8998
