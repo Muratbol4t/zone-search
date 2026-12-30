@@ -9,7 +9,7 @@ Akıllı Bilgi Erişim Sistemleri ve Metin Analitiği, 2026-2027 Güz
 | 220911843 | Melik Şahin |
 | 220911846 | Çağan Bartu Dağlıoğlu |
 
-GitHub: https://github.com/KULLANICI_ADI/zone-search
+GitHub: https://github.com/Muratbol4t/zone-search
 
 ## Özet
 

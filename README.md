@@ -20,7 +20,7 @@ sorgu metninden de okunur.
 | 220911843 | Melik Şahin |
 | 220911846 | Çağan Bartu Dağlıoğlu |
 
-GitHub: https://github.com/KULLANICI_ADI/zone-search
+GitHub: https://github.com/Muratbol4t/zone-search
 
 ## Gereksinimler
 
@@ -32,7 +32,7 @@ GitHub: https://github.com/KULLANICI_ADI/zone-search
 ## Kurulum
 
 ```bash
-git clone https://github.com/KULLANICI_ADI/zone-search.git
+git clone https://github.com/Muratbol4t/zone-search.git
 cd zone-search
 python -m venv .venv
 ```
